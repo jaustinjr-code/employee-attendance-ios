@@ -1,0 +1,260 @@
+# Architecture Overview
+
+The iOS app is a single-target SwiftUI app that reaches feature parity with the Android app in
+`employee-attendance-android`. It tracks which registered worksite the user is at and records
+attendance (clock in, clock out) manually or automatically on arrival and departure.
+
+This document is the **target architecture**. Each component in the package map carries a status.
+`Planned` means the design is agreed and the code does not exist yet. When a component lands, the
+implementing change flips it to `Built` in the same pull request. The parity matrix in
+[android-parity.md](android-parity.md) tracks the same status per feature and requirement.
+
+---
+
+## 1. Shape of the system
+
+One Xcode target (`EmployeeAttendance`), one process, no DI framework, no third-party packages.
+State flows one direction: platform sources, then repositories, then view models, then stateless
+SwiftUI views. User intent flows back as closures.
+
+Three properties make this app harder than a typical SwiftUI sample. Each one is a source of
+coupling you need to know about before you change location code.
+
+1. **Two producers of location, one consumer set.** A background-capable Core Location session
+   (Always authorization) and a view-model-owned foreground collector (When In Use authorization)
+   both publish into the same `LocationStateRepository`. Consumers never know which one is running.
+2. **Two producers of proximity, one state.** OS region monitoring (`CLMonitor` events) and in-app
+   distance math both commit into the same `ProximityRepository`. It dedupes and emits one event
+   stream.
+3. **Background relaunch is a first-class case.** iOS terminates a suspended app and relaunches it
+   in the background, with no scene and no UI, to deliver a region event. Proximity state is
+   persisted and re-seeded at construction so a departure after relaunch is still a departure.
+
+---
+
+## 2. Layers
+
+```mermaid
+flowchart TB
+    subgraph Presentation["Presentation: SwiftUI + @Observable view models"]
+        RV["RootView<br/>NavigationStack(path: [Route])"]
+        AV["AttendanceView"]
+        LDV["LocationDetailView"]
+        LPH["LocationPermissionHost<br/>(view modifier)"]
+        AVM["AttendanceViewModel"]
+        LVM["LocationViewModel"]
+        LPVM["LocationPermissionViewModel"]
+    end
+
+    subgraph Coordination["Coordination: app-scoped"]
+        AD["AppDelegate"]
+        DIC["AppContainer / DefaultAppContainer"]
+        AST["AppStartup + ForegroundGate"]
+        LFC["LocationFeatureCoordinator"]
+        AAC["AttendanceAutoClockController"]
+    end
+
+    subgraph Domain["Domain and state: repositories"]
+        LPR["LocationPermissionRepository"]
+        WLR["WorkLocationRepository"]
+        LSR["LocationStateRepository"]
+        PR["ProximityRepository"]
+        AR["AttendanceRepository"]
+    end
+
+    subgraph Platform["Platform edges: Core Location, UserNotifications, MapKit"]
+        CLT["CoreLocationTracker"]
+        RM["RegionMonitor (CLMonitor)"]
+        CN["ClockNotifier (UNUserNotificationCenter)"]
+        FS["ProtectedFileStore"]
+    end
+
+    RV -->|routes| AV & LDV
+    AV -->|reads UI state| AVM & LVM
+    LPH -->|reads UI state| LPVM
+    AD -->|owns| DIC
+    AD -->|runs| AST
+    AST -->|starts at launch| AAC
+    AST -->|starts once foreground| LFC
+    LFC -->|permission, worksite, fixes| LPR & WLR & LSR
+    LFC -->|register / clear| RM
+    RM -->|region events| PR
+    CLT -->|fixes| LSR
+    PR -->|Arrived / Departed| AAC
+    AAC -->|record| AR
+    AAC -->|post| CN
+    PR & WLR & AR -->|persist| FS
+```
+
+The diagram omits the settings stores, the geocoder and autocomplete seams, and the worksite and
+settings screens. They follow the same layering and are listed in the package map.
+
+### Layer rules
+
+| Layer | May depend on | Must never depend on |
+| --- | --- | --- |
+| Views (`*View.swift`, components) | UI-state structs, closures, `LocalizedStringResource`, design tokens | repositories, `AppContainer`, `CLLocationManager`, `UNUserNotificationCenter` |
+| View models (`@Observable` classes) | repositories, seam protocols | views, `UIApplication`, `CLLocationManager` |
+| Coordination (`LocationFeatureCoordinator`, `AttendanceAutoClockController`) | seam protocols and repositories | concrete platform classes, views |
+| Repositories | domain models, store seams | view models, views |
+| Platform edges | Apple frameworks | view models, views |
+
+`LocationPermissionHost` is the deliberate exception. It is a view modifier that calls
+`UIApplication.shared.open(_:)` for the Settings round trip, because that call belongs to the view
+layer. It reads its state from `LocationPermissionViewModel` and never from a repository.
+
+---
+
+## 3. Package map
+
+Paths are relative to `EmployeeAttendance/EmployeeAttendance/`. The target uses Xcode synchronized
+folders (`PBXFileSystemSynchronizedRootGroup`), so a Swift file you add under this folder is
+compiled with no `project.pbxproj` edit.
+
+| Folder | Owns | Key types | Status |
+| --- | --- | --- | --- |
+| `App/` | app entry, app delegate, root navigation | `EmployeeAttendanceApp`, `AppDelegate`, `RootView`, `Route` | Planned (template code lives in `Core/` and `Features/` today) |
+| `DI/` | hand-wired object graph | `AppContainer`, `DefaultAppContainer` | Planned |
+| `Startup/` | when app-lifetime coordination may begin | `AppStartup`, `StartupTask`, `ForegroundGate` | Planned |
+| `Storage/` | encrypted-at-rest persistence seam | `SecureStore`, `ProtectedFileStore`, `InMemorySecureStore` | Planned |
+| `Attendance/` | attendance log, auto clock, notification strategies | `AttendanceEvent`, `AttendanceRepository`, `AttendanceAutoClockController`, `ClockNotificationStrategy`, `ClockNotifier`, `ClockActionHandler` | Planned |
+| `Location/` | orchestration of the location feature | `LocationFeatureCoordinator` | Planned |
+| `Location/Permission/` | authorization model and reading grants | `LocationAccessLevel`, `LocationPermissionState`, `LocationPermissionRepository` | Planned |
+| `Location/Tracking/` | producing fixes, power policy, background session | `LocationSample`, `LocationRequestConfig`, `LocationPowerPolicy`, `LocationTracker`, `LocationStateRepository`, `LocationTrackingController` | Planned |
+| `Location/Proximity/` | inside and outside decisions and events | `GeofenceTarget`, `ProximityState`, `ProximityEvent`, `ProximityCalculator`, `ProximityRepository`, `ProximityStateStore` | Planned |
+| `Location/Geofence/` | OS region registration and delivery | `GeofenceRegistrar`, `RegionMonitor` | Planned |
+| `Location/Registration/` | worksite model, store, geocoding | `WorkLocation`, `RadiusOption`, `WorkLocationRepository`, `AddressGeocoder`, `AddressAutocomplete` | Planned |
+| `Settings/` | persisted user preferences | `ClockNotificationPreference`, `ClockNotificationSettingsStore`, `PrivacySettingsStore` | Planned |
+| `Units/` | distance display | `MeasurementSystem`, `DistanceFormatter` | Planned |
+| `UI/Attendance/` | home screen, live clock, clock button | `AttendanceView`, `AttendanceViewModel` | Planned |
+| `UI/Location/` | detail screen, pill, setup chip, permission dialogs | `LocationDetailView`, `LocationViewModel`, `LocationPermissionViewModel`, `LocationPermissionHost` | Planned |
+| `UI/Worksites/` | worksite list and registration form | `WorksitesView`, `WorksiteRegistrationView` and their view models | Planned |
+| `UI/Settings/` | clock notification and privacy settings, delete all data | `SettingsView`, `SettingsViewModel` | Planned |
+| `UI/Theme/` | color, type, and spacing tokens | `Theme` | Planned, waiting on brand assets |
+| `Resources/` | `Localizable.xcstrings`, `PrivacyInfo.xcprivacy` | | Planned |
+
+---
+
+## 4. Dependency injection
+
+There is no DI framework. `DefaultAppContainer` creates every singleton with a `lazy var` and the
+`AppDelegate` owns the one instance. The SwiftUI `App` reads it from the delegate adaptor and passes
+it into `RootView`, which builds view models.
+
+| Consumer | How it gets dependencies |
+| --- | --- |
+| View model | constructor parameters, built by a `static func make(_ container: AppContainer)` factory on the view model |
+| `AppDelegate`, notification delegate | holds the container directly |
+| View | never. A view receives a UI-state struct and closures, or an `@Observable` view model passed in by its parent |
+
+**Adding a dependency means editing four places:** the `AppContainer` protocol, the
+`DefaultAppContainer` implementation, the `UITestAppContainer` fake graph, and the consuming view
+model's `make` factory.
+
+UI tests swap the graph. When the app launches with the `-uiTesting` argument, `AppDelegate` builds
+a `UITestAppContainer` with fake location, region, and notification seams so XCUITest runs are
+deterministic. See [../playbooks/testing.md](../playbooks/testing.md).
+
+---
+
+## 5. Lifetimes and scopes
+
+| Scope | Created in | Lives as long as | What runs on it |
+| --- | --- | --- | --- |
+| App-lifetime tasks | `AppStartup.run()`, stored in `AppDelegate` | the process | both `LocationFeatureCoordinator` pipelines, `AttendanceAutoClockController` |
+| Background location session | `LocationTrackingController` | while Always authorization and an active worksite exist | `CLBackgroundActivitySession` plus the background `CLLocationUpdate` stream |
+| View model tasks | each `@Observable` view model, cancelled in `deinit` or on view disappear | the view model | UI-state derivation, foreground fix collection |
+| Repository singletons | `DefaultAppContainer` | the process | hold current-value state and publish changes |
+
+`LocationViewModel` and `LocationPermissionViewModel` are created once in `RootView` and passed to
+the attendance and detail destinations, so both destinations **share one instance each**. That is
+deliberate: one foreground collector and one permission state. Creating them per destination gives
+you two competing location streams.
+
+An app-lifetime task never lets an error escape. Each `StartupTask` wraps its loop in a `do/catch`
+that logs through `Logger` and degrades the feature (for example, falling back to foreground
+proximity when region monitoring is unavailable). This is the iOS counterpart of the Android
+`CoroutineExceptionHandler` rule from Android issue #49.
+
+---
+
+## 6. Threading and data-race safety
+
+The target builds in Swift 6 language mode with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and
+approachable concurrency. Data races are compile errors, not code-review findings.
+
+| Where | Isolation |
+| --- | --- |
+| Repositories, view models, coordinators | `@MainActor` (the default isolation) |
+| `CLMonitor` | its own actor. Events are awaited, then committed on the main actor |
+| `CLLocationUpdate.liveUpdates` | awaited from a task, committed on the main actor |
+| `ProtectedFileStore` writes | `nonisolated` file I/O off the main actor, through a serial `actor` writer |
+| `UNUserNotificationCenterDelegate` callbacks | `nonisolated` entry, hop to the main actor before touching a repository |
+
+`ProximityRepository` is written from two producers. Both reach it on the main actor, so a commit
+is atomic **as long as there is no `await` between reading the current state and writing the new
+one**. That is the Swift form of the Android `@Synchronized` rule. A suspension point inside
+`setState` or `onLocation` is a defect even though it compiles.
+
+---
+
+## 7. Streams and state
+
+Repositories expose state and events through Combine, which ships with the OS and needs no package.
+
+| Android | iOS | Used for |
+| --- | --- | --- |
+| `StateFlow<T>` | `CurrentValueSubject<T, Never>` exposed as `AnyPublisher` plus a `var current: T` | current truth (`proximity`, `activeWorkLocation`, `permission`) |
+| `SharedFlow<T>` (replay 0) | `PassthroughSubject<T, Never>` exposed as `AnyPublisher` | transitions (`ProximityEvent`) |
+| `collectLatest` | `.values` with `for await` inside a task that is cancelled and restarted on change | reconcile loops |
+| `stateIn(WhileSubscribed)` | `@Observable` view model properties assigned from a subscription | UI state |
+
+See [decisions/0001-combine-for-repository-streams.md](decisions/0001-combine-for-repository-streams.md).
+
+---
+
+## 8. Constraints the architecture depends on
+
+> Anything that starts a `CLBackgroundActivitySession`, requests authorization, or shows a system
+> prompt runs **behind `ForegroundGate`**, never directly from
+> `application(_:didFinishLaunchingWithOptions:)`.
+
+A background relaunch for a region event has no scene and no visible UI. An authorization request
+made then is ignored or shown at a confusing moment, and starting a background activity session
+without a foreground origin is not allowed. `LocationFeatureCoordinator` reconciles the background
+session, so it is a `foregroundTasks` entry in `AppStartup`. `ForegroundGate` fires on the first
+`UIApplication.didBecomeActiveNotification`.
+
+The inverse also holds. Work that must observe events arriving with **no scene** (a region event
+relaunching the app) cannot wait for the gate. `RegionMonitor` must re-create its `CLMonitor` with
+the same name and start awaiting `events` during launch, or the relaunch event is lost.
+`AttendanceAutoClockController` is a `launchTasks` entry for the same reason. When you add
+app-lifetime coordination, decide which side of that line it sits on.
+
+> `ProximityRepository` keeps **one global proximity state**, not per-target state, even though
+> every event carries a `targetId`. This is only safe because `LocationFeatureCoordinator`
+> registers exactly one active worksite at a time.
+
+An exit event for target B while inside target A would flip the global state and fire a spurious
+`Departed(B)`. Any change that monitors more than one region at once must replace the single state
+with the set of target ids currently inside, in the same pull request.
+
+> Hosted unit tests launch the app. `AppDelegate` must not run `AppStartup` when
+> `XCTestConfigurationFilePath` is present in the environment.
+
+Without this guard every unit test run starts real Core Location and region monitoring in the test
+host, which makes results depend on simulator state.
+
+---
+
+## 9. Technology decisions
+
+| Concern | Choice | Record |
+| --- | --- | --- |
+| Repository streams | Combine `CurrentValueSubject` and `PassthroughSubject` | [0001](decisions/0001-combine-for-repository-streams.md) |
+| Sensitive persistence | JSON files with `FileProtectionType.completeUntilFirstUserAuthentication`, excluded from backup | [0002](decisions/0002-protected-file-storage.md) |
+| Region monitoring | `CLMonitor` (iOS 17) | [0003](decisions/0003-clmonitor-region-monitoring.md) |
+| Third-party code and the validation gate | none without developer approval. Warnings are errors in CI | [0004](decisions/0004-no-third-party-dependencies.md) |
+| Minimum OS | iOS 17.0 (`CLMonitor`, `CLLocationUpdate`, `CLBackgroundActivitySession`, Observation) | [0003](decisions/0003-clmonitor-region-monitoring.md) |
+| Maps and autocomplete | MapKit `Map` and `MKLocalSearchCompleter`, which need no API key | [android-parity.md](android-parity.md) |
+| Screenshot tests | not decided. See the open item in [../playbooks/testing.md](../playbooks/testing.md) | |

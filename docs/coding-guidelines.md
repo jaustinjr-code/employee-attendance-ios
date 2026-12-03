@@ -1,0 +1,107 @@
+# Coding Guidelines
+
+These are the rules a change is reviewed against. Each rule states its reason. Rules marked
+**[CI]** are enforced mechanically by `scripts/validate.sh`. The rest depend on the reviewer.
+
+---
+
+## Architecture
+
+- **Layering follows [overview.md section 2](architecture/overview.md#layer-rules).** Views take
+  a UI-state struct and closures. View models read repositories and seams. Repositories never know
+  about view models. Reason: policy stays unit-testable and views stay previewable.
+- **A seam for every platform dependency.** Core Location, UserNotifications, MapKit,
+  `UIApplication`, and file I/O sit behind a protocol. Reason: unit tests cannot grant
+  authorization or deliver region events.
+- **Protocol and default implementation in one file**, named after the protocol
+  (`LocationTracker.swift` holds `LocationTracker` and `CoreLocationTracker`). Reason: matches the
+  Android convention and keeps the seam next to its only production conformer.
+- **Hand-wired DI only.** New dependencies take the four-place edit in
+  [overview.md section 4](architecture/overview.md#4-dependency-injection). Reason: no framework
+  to learn, and the graph is readable in one file.
+- **No third-party code without approval.** See [ADR 0004](architecture/decisions/0004-no-third-party-dependencies.md).
+
+---
+
+## Concurrency
+
+- **[CI] Swift 6 language mode, main-actor default isolation.** Data races are compile errors.
+- **No suspension inside read-modify-write.** A repository reads current state and writes the new
+  state with no `await` between them. Reason: main-actor isolation makes the commit atomic only if
+  nothing can interleave.
+- **Opt out of the main actor explicitly** with `nonisolated` or a dedicated `actor`, and only for
+  I/O or CPU work. Say why in a one-line comment.
+- **Every long-lived `Task` has an owner that cancels it.** View model tasks are cancelled when the
+  view model is torn down. App-lifetime tasks are stored by `AppStartup`.
+- **Long-lived closures capture `[weak self]`.** Reason: a repository subscription that captures a
+  view model strongly keeps the screen alive.
+
+---
+
+## Naming and files
+
+- Types are `UpperCamelCase`, one primary type per file, file named after it.
+- View models end in `ViewModel`, views in `View`, UI-state structs in `UiState`, fakes start with
+  `Fake`.
+- Enum cases are `lowerCamelCase` (`.whenInUse`), even where Android uses `SCREAMING_CASE`.
+- Folders follow the package map in [overview.md section 3](architecture/overview.md#3-package-map).
+
+---
+
+## Views and previews
+
+- A screen is a container view that owns or receives the view model, plus a stateless content view
+  that takes `UiState` and closures.
+- Every content view and component has `#Preview("Light")` and `#Preview("Dark")` (the second with
+  `.preferredColorScheme(.dark)`). A component with only a light preview is incomplete.
+- Colors, fonts, and spacing come from `UI/Theme/`. No literal `Color(red:green:blue:)` or
+  `.font(.system(size:))` outside it. Reason: brand assets arrive later and should touch one folder.
+- Use Dynamic Type text styles (`.body`, `.headline`), never fixed point sizes.
+
+---
+
+## Strings and localization
+
+- Every user-visible string, and every accessibility label, lives in `Localizable.xcstrings`.
+  Keys are `feature.element.purpose` (`attendance.clockButton.clockIn`).
+- Reference strings with `LocalizedStringResource` or `String(localized:)`. A bare string literal
+  in a `Text` is a review finding unless it is a preview fixture.
+
+---
+
+## Accessibility
+
+The floor is WCAG 2.2 AA plus Apple's Human Interface Guidelines.
+
+- Every interactive element has an accessibility label. Icon-only buttons always do.
+- Decorative images use `.accessibilityHidden(true)` with a comment saying why.
+- Tap targets are at least 44 by 44 points. This is above the WCAG 2.5.8 floor of 24 by 24.
+- State is not conveyed by color alone. Inside and outside proximity carry text or an icon too.
+- Layouts work at the largest accessibility text size without truncating a control.
+- Every interactive element has an `AccessibilityID` for UI tests.
+
+---
+
+## Privacy and logging
+
+- Log with `os.Logger`, one `Logger(subsystem:category:)` per type.
+- Coordinates, addresses, and worksite names are interpolated with `privacy: .private`.
+- Sensitive data is stored only through `SecureStore`. Never `UserDefaults`.
+- Every required-reason API you call is declared in `PrivacyInfo.xcprivacy` in the same change.
+
+---
+
+## Errors
+
+- Validation throws a typed error from the model's `init`. The form catches it and shows a field
+  error. Do not re-validate separately in the view model.
+- App-lifetime tasks catch, log, and degrade. They never let an error end the task silently or
+  crash the app.
+- `try!` and `fatalError` are allowed only in previews and tests.
+
+---
+
+## Testing
+
+See [playbooks/testing.md](playbooks/testing.md). A change without the tests that its layer calls
+for is incomplete. A bug fix without a regression test that fails before the fix is incomplete.
