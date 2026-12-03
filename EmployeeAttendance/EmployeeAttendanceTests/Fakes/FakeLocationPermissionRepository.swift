@@ -41,10 +41,11 @@ import Foundation
 
     func requiresSettings(for prompt: LocationPermissionPrompt) -> Bool {
         if let forced = requiresSettingsOverride[prompt] { return forced }
-        switch prompt {
-        case .enableForeground: return currentPermission.requiresSettings
-        case .upgradeToAlways: return currentPermission.isDegraded && currentPromptState.hasRequestedAlways
-        }
+        return LocationPermissionPrompt.requiresSettings(
+            for: prompt,
+            permission: currentPermission,
+            promptState: currentPromptState
+        )
     }
 
     func refresh() { refreshCount += 1 }

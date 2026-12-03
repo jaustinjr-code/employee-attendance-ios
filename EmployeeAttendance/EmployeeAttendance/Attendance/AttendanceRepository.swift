@@ -95,13 +95,18 @@ final class DefaultAttendanceRepository: AttendanceRepository {
     private var canPersist = true
     private let attendanceSubject: CurrentValueSubject<[String: LocationAttendance], Never>
     private let logger = AppLog.logger("AttendanceRepository")
+    private let protectedData: any ProtectedDataSignal
+    /// Held only while degraded. Cancelled once a re-seed succeeds.
+    private var reseedSubscription: AnyCancellable?
 
     init(
         store: any SecureStore,
         remote: any AttendanceRemoteDataSource = StubAttendanceRemoteDataSource(),
-        now: @escaping () -> Date = { Date() }
+        now: @escaping () -> Date = { Date() },
+        protectedData: any ProtectedDataSignal = UIApplicationProtectedDataSignal()
     ) {
         self.store = store
+        self.protectedData = protectedData
         self.remote = remote
         self.now = now
         let loaded: [AttendanceEvent]
@@ -114,6 +119,9 @@ final class DefaultAttendanceRepository: AttendanceRepository {
         }
         events = loaded
         attendanceSubject = CurrentValueSubject(Self.derive(from: loaded))
+        if !canPersist {
+            reseedSubscription = protectedData.protectedDataAvailable.sink { [weak self] in self?.reseed() }
+        }
     }
 
     func recordClockIn(locationId: String, source: ClockSource, at date: Date?) {
@@ -137,7 +145,40 @@ final class DefaultAttendanceRepository: AttendanceRepository {
 
     func clearAll() {
         events = []
+        if !canPersist {
+            // Deleting everything is deliberate, so nothing is left to protect: drop the unreadable
+            // entry and persist normally from here on.
+            store.remove(forKey: Self.storeKey)
+            becomeAbleToPersist()
+        }
         commit()
+    }
+
+    /// Re-reads the store after it was unreadable at construction, and merges.
+    ///
+    /// **Merge rule:** the stored log comes first, then every event committed in memory while degraded,
+    /// in the order it was recorded. Nothing recorded while degraded is lost, and stored history is not
+    /// reordered. An in-memory log started empty, so the two sets are disjoint and need no de-duplication.
+    /// Then persistence is re-enabled and the merged log is written. Does nothing when not degraded or
+    /// when the store is still unreadable. Synchronous end to end, so nothing can interleave.
+    func reseed() {
+        guard !canPersist else { return }
+        let stored: Stored?
+        do {
+            stored = try store.load(Stored.self, forKey: Self.storeKey)
+        } catch {
+            logger.debug("reseed: attendance log still unavailable")
+            return
+        }
+        events = (stored?.events ?? []) + events
+        becomeAbleToPersist()
+        logger.debug("reseed: merged to \(self.events.count) event(s)")
+        commit()
+    }
+
+    private func becomeAbleToPersist() {
+        canPersist = true
+        reseedSubscription = nil
     }
 
     /// Suspends until queued remote mirroring has run. For tests.

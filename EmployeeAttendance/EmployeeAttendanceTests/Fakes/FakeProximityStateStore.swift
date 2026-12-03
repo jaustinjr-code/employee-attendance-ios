@@ -14,7 +14,17 @@ import Foundation
     func load() -> ProximityState { state }
     func loadTargetId() -> String? { targetId }
 
+    /// What `recoverIfDegraded()` returns once, to model a store that was unreadable and now is.
+    var recoverable: PersistedProximity?
+    private(set) var saveCount = 0
+
+    func recoverIfDegraded() -> PersistedProximity? {
+        defer { recoverable = nil }
+        return recoverable
+    }
+
     func save(state: ProximityState, targetId: String?) {
+        saveCount += 1
         self.state = state
         self.targetId = targetId
     }

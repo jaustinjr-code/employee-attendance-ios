@@ -29,9 +29,22 @@
 		6BD46A342FB2B6C100F4FBEE /* EmployeeAttendanceUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EmployeeAttendanceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		6BD46A502FB2B6C100F4FBEE /* Exceptions for "EmployeeAttendance" folder in "EmployeeAttendance" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 6BD46A1A2FB2B6C000F4FBEE /* EmployeeAttendance */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		6BD46A1D2FB2B6C000F4FBEE /* EmployeeAttendance */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				6BD46A502FB2B6C100F4FBEE /* Exceptions for "EmployeeAttendance" folder in "EmployeeAttendance" target */,
+			);
 			path = EmployeeAttendance;
 			sourceTree = "<group>";
 		};
@@ -400,6 +413,7 @@
 				DEVELOPMENT_TEAM = V24WYDFG68;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmployeeAttendance/Info.plist;
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "EmployeeAttendance uses your location in the background to clock you in when you arrive at your worksite and out when you leave.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "EmployeeAttendance uses your location while the app is open to show how close you are to your worksite and to clock you in when you arrive.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -434,6 +448,7 @@
 				DEVELOPMENT_TEAM = V24WYDFG68;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EmployeeAttendance/Info.plist;
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "EmployeeAttendance uses your location in the background to clock you in when you arrive at your worksite and out when you leave.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "EmployeeAttendance uses your location while the app is open to show how close you are to your worksite and to clock you in when you arrive.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

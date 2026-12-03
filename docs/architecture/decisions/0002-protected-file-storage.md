@@ -46,6 +46,45 @@ These consequences were found while building `ProtectedFileStore`. The decision 
   and refuses to write that key, because a write would replace real data with the empty state.
   `DefaultWorkLocationRepository`, `DefaultAttendanceRepository`, and `SecureProximityStateStore`
   all follow this rule.
-- A repository seeded during a locked relaunch stays on its in-memory state for the life of the
-  process. Re-seeding on `UIApplication.protectedDataDidBecomeAvailableNotification` is a known
-  follow-up, owned by the region-monitoring work item (parity G5).
+- A repository seeded during a locked relaunch recovers when protected data becomes available.
+  See the next amendment.
+
+## Amendment (2026-12-03): re-seeding when protected data becomes available
+
+The decision is unchanged. This records how a degraded repository recovers.
+
+`Storage/ProtectedDataSignal.swift` defines the `ProtectedDataSignal` seam. Its production
+implementation, `UIApplicationProtectedDataSignal`, emits on
+`UIApplication.protectedDataDidBecomeAvailableNotification`. `DefaultAppContainer` builds one
+instance (`makeProtectedDataSignal`) and passes it to `DefaultAttendanceRepository`,
+`DefaultWorkLocationRepository`, `DefaultLocationPermissionRepository`, and `ProximityRepository`.
+
+On the signal each repository calls its `reseed()`. It does nothing when the repository was never
+degraded or the entry is still unreadable. Otherwise it reads the entry, merges it with what was
+committed in memory while degraded, resets the `canPersist` latch, and writes the merged value. It
+is synchronous from read to write, so no other commit can interleave.
+
+| Key | Merge rule |
+| --- | --- |
+| `attendance_events` | the stored log first, then every event recorded in memory while degraded, in the order recorded. The two sets are disjoint because the in-memory log started empty |
+| `work_locations` | stored worksites are kept, except ones removed while degraded. A worksite registered while degraded replaces a stored one with the same id and is otherwise appended. The active worksite is the in-memory one if it is still present, else the stored one, else the first |
+| `location_permission` | `dismissedPrompts` is the union of stored and in-memory, and `hasRequestedAlways` is true if either is. A "Maybe Later" cleared while degraded comes back after the re-seed |
+| `proximity_state` | when nothing was committed in memory, the stored state and target are adopted with no event, so the next exit still emits `departed`. Otherwise the in-memory state wins and is written. When the store says `inside` and memory says `outside` for the same target, `departed` is emitted during the re-seed, because the user left while the store could not be read |
+
+Consequences:
+
+- `clearAll()` while degraded removes the unreadable entry and persists from then on, in
+  `DefaultAttendanceRepository` and `DefaultWorkLocationRepository`, because deleting everything
+  leaves nothing to protect. `DefaultLocationPermissionRepository` keeps its entry, because it
+  holds `hasRequestedAlways`, which the operating system remembers however much app data is
+  deleted. It clears dismissals in memory only, and the union merge restores the stored ones at
+  the re-seed.
+  `ProximityRepository` has no `clearAll()`.
+- `DefaultAttendanceRepository`, `DefaultWorkLocationRepository`, and
+  `DefaultLocationPermissionRepository` subscribe to the signal only while degraded and drop the
+  subscription after a successful re-seed. `ProximityRepository` subscribes for its whole lifetime,
+  and `SecureProximityStateStore.recoverIfDegraded()` returns `nil` when it was never degraded.
+  The four copies of the latch and subscription are a carried follow-up
+  ([M8](../../features/location-tracking.md#known-issues-and-follow-ups)).
+- The re-seed paths are unit-tested with `FakeProtectedDataSignal` and
+  `InMemorySecureStore.setUnavailable(_:forKey:)`. A real locked relaunch is unverified on a device.

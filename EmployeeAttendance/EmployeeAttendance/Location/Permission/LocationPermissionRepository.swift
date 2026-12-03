@@ -87,12 +87,21 @@ final class DefaultLocationPermissionRepository: LocationPermissionRepository {
     /// False when the stored prompt state could not be read. Writing then would overwrite real data,
     /// so the repository degrades to in-memory only.
     private var canPersist = true
+    private let protectedData: any ProtectedDataSignal
+    /// Held only while degraded. Cancelled once a re-seed succeeds.
+    private var reseedSubscription: AnyCancellable?
 
     /// Seeds from the store and READS the current authorization. It never requests anything.
-    init(authorizer: any LocationAuthorizer, notifications: any NotificationAuthorizer, store: any SecureStore) {
+    init(
+        authorizer: any LocationAuthorizer,
+        notifications: any NotificationAuthorizer,
+        store: any SecureStore,
+        protectedData: any ProtectedDataSignal = UIApplicationProtectedDataSignal()
+    ) {
         self.authorizer = authorizer
         self.notifications = notifications
         self.store = store
+        self.protectedData = protectedData
 
         let stored: Stored?
         do {
@@ -110,6 +119,34 @@ final class DefaultLocationPermissionRepository: LocationPermissionRepository {
         // The handler lives in the authorizer, which this object owns, so it must not own us back.
         authorizer.onChange = { [weak self] state in self?.apply(state) }
         logger.debug("init: access=\(self.permissionSubject.value.accessLevel.rawValue, privacy: .public)")
+        if !canPersist {
+            reseedSubscription = protectedData.protectedDataAvailable.sink { [weak self] in self?.reseed() }
+        }
+    }
+
+    /// Re-reads the store after it was unreadable at construction, and merges.
+    ///
+    /// **Merge rule:** dismissals are the union of stored and in-memory ones, and `hasRequestedAlways`
+    /// is true if either is. Both only ever move toward "already asked" and "already dismissed", so
+    /// nothing the user did while degraded is lost. The cost: a "Maybe Later" cleared while degraded
+    /// comes back after the re-seed. Then persistence is re-enabled and the merged state written.
+    /// Does nothing when not degraded or when the store is still unreadable. Synchronous end to end.
+    func reseed() {
+        guard !canPersist else { return }
+        let stored: Stored?
+        do {
+            stored = try store.load(Stored.self, forKey: Self.storeKey)
+        } catch {
+            logger.debug("reseed: stored permission prompts still unavailable")
+            return
+        }
+        var merged = promptSubject.value
+        merged.dismissedPrompts.formUnion(stored?.dismissedPrompts ?? [])
+        merged.hasRequestedAlways = merged.hasRequestedAlways || (stored?.hasRequestedAlways ?? false)
+        canPersist = true
+        reseedSubscription = nil
+        logger.debug("reseed: merged prompt state")
+        commit(merged)
     }
 
     func refresh() {
@@ -120,7 +157,7 @@ final class DefaultLocationPermissionRepository: LocationPermissionRepository {
     func requestWhenInUse() -> LocationPermissionRequestOutcome {
         let state = permissionSubject.value
         if state.isGranted { return .notApplicable }
-        if state.requiresSettings { return .requiresSettings }
+        if requiresSettings(for: .enableForeground) { return .requiresSettings }
         authorizer.requestWhenInUse()
         return .requested
     }
@@ -139,12 +176,11 @@ final class DefaultLocationPermissionRepository: LocationPermissionRepository {
     }
 
     func requiresSettings(for prompt: LocationPermissionPrompt) -> Bool {
-        switch prompt {
-        case .enableForeground:
-            permissionSubject.value.requiresSettings
-        case .upgradeToAlways:
-            permissionSubject.value.isDegraded && promptSubject.value.hasRequestedAlways
-        }
+        LocationPermissionPrompt.requiresSettings(
+            for: prompt,
+            permission: permissionSubject.value,
+            promptState: promptSubject.value
+        )
     }
 
     func requestNotificationAuthorization() async -> Bool {
@@ -164,6 +200,9 @@ final class DefaultLocationPermissionRepository: LocationPermissionRepository {
         commit(state)
     }
 
+    /// Unlike the other repositories this never removes an unreadable entry while degraded: it holds
+    /// `hasRequestedAlways`, an operating-system fact that survives "delete all data", so deleting the
+    /// file could lose it. Dismissals are cleared in memory and persisted after a re-seed.
     func clearAll() {
         var state = promptSubject.value
         state.dismissedPrompts = []

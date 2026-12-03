@@ -144,15 +144,19 @@ struct ProximityRepositoryTests {
 
     // MARK: Foreground path (real distance math)
 
+    private func fix(_ latitude: Double, _ longitude: Double) -> LocationSample {
+        LocationSample(latitude: latitude, longitude: longitude, horizontalAccuracyMeters: 5, timestamp: Date(timeIntervalSince1970: 0))
+    }
+
     @Test func onLocationInsideRadiusArrivesAndLeavingBeyondBufferDeparts() throws {
         let target = try GeofenceTarget(id: "t1", latitude: 37.0, longitude: -122.0, radiusMeters: 100)
         let repo = ProximityRepository(store: FakeProximityStateStore())
         let log = EventLog(repo)
 
-        repo.onLocation(.init(latitude: 37.0005, longitude: -122.0), target: target) // ~55 m
-        repo.onLocation(.init(latitude: 37.0012, longitude: -122.0), target: target) // ~133 m, in the band
+        repo.onLocation(fix(37.0005, -122.0), target: target) // ~55 m
+        repo.onLocation(fix(37.0012, -122.0), target: target) // ~133 m, in the band
         #expect(repo.currentProximity == .inside)
-        repo.onLocation(.init(latitude: 37.002, longitude: -122.0), target: target) // ~222 m
+        repo.onLocation(fix(37.002, -122.0), target: target) // ~222 m
 
         #expect(repo.currentProximity == .outside)
         #expect(log.events == [.arrived(targetId: "t1"), .departed(targetId: "t1")])
@@ -164,8 +168,8 @@ struct ProximityRepositoryTests {
         let repo = ProximityRepository(store: FakeProximityStateStore())
         let log = EventLog(repo)
 
-        repo.onLocation(.init(latitude: 37.0, longitude: -122.0), target: a)
-        repo.onLocation(.init(latitude: 37.0, longitude: -122.0), target: b)
+        repo.onLocation(fix(37.0, -122.0), target: a)
+        repo.onLocation(fix(37.0, -122.0), target: b)
 
         #expect(log.events == [.arrived(targetId: "A")])
         #expect(repo.currentProximity == .outside)
@@ -215,5 +219,96 @@ struct ProximityRepositoryTests {
             let expected: ProximityEvent = index % 2 == 0 ? .arrived(targetId: "t1") : .departed(targetId: "t1")
             #expect(event == expected)
         }
+    }
+
+    // MARK: Re-seed after an unreadable store
+
+    private func makeDegraded() throws -> (repo: ProximityRepository, store: InMemorySecureStore, signal: FakeProtectedDataSignal, original: Data) {
+        let store = InMemorySecureStore()
+        let seeding = ProximityRepository(store: SecureProximityStateStore(store: store))
+        seeding.onGeofenceTransition(targetId: "t1", state: .inside)
+        let original = try #require(store.rawData(forKey: SecureProximityStateStore.key))
+        store.setUnavailable(true, forKey: SecureProximityStateStore.key)
+        let signal = FakeProtectedDataSignal()
+        return (ProximityRepository(store: SecureProximityStateStore(store: store), protectedData: signal), store, signal, original)
+    }
+
+    @Test func proximityStateIsNotOverwrittenWhenUnreadable() throws {
+        let (degraded, store, _, original) = try makeDegraded()
+
+        degraded.onGeofenceTransition(targetId: "t1", state: .outside)
+
+        #expect(store.rawData(forKey: SecureProximityStateStore.key) == original)
+    }
+
+    @Test func reseedWithNothingCommittedAdoptsStoredInsideSilentlySoTheNextExitDeparts() throws {
+        let (degraded, store, signal, _) = try makeDegraded()
+        let log = EventLog(degraded)
+        #expect(degraded.currentProximity == .unknown)
+
+        store.setUnavailable(false, forKey: SecureProximityStateStore.key)
+        signal.fire()
+
+        #expect(degraded.currentProximity == .inside)
+        #expect(log.events.isEmpty) // adopting is not an arrival
+        degraded.onGeofenceTransition(targetId: "t1", state: .outside)
+        #expect(log.events == [.departed(targetId: "t1")])
+    }
+
+    @Test func reseedAfterAnExitCommittedWhileDegradedEmitsTheMissedDeparture() throws {
+        let (degraded, store, signal, _) = try makeDegraded()
+        let log = EventLog(degraded)
+        degraded.onGeofenceTransition(targetId: "t1", state: .outside) // unknown -> outside: no event
+
+        store.setUnavailable(false, forKey: SecureProximityStateStore.key)
+        signal.fire()
+
+        #expect(log.events == [.departed(targetId: "t1")]) // disk said inside, the user has left
+        #expect(degraded.currentProximity == .outside)
+        let reloaded = ProximityRepository(store: SecureProximityStateStore(store: store))
+        #expect(reloaded.currentProximity == .outside) // in-memory state was written back
+    }
+
+    @Test func reseedKeepsInMemoryInsideAndEmitsNothingExtra() throws {
+        let (degraded, store, signal, _) = try makeDegraded()
+        let log = EventLog(degraded)
+        degraded.onGeofenceTransition(targetId: "t1", state: .inside)
+
+        store.setUnavailable(false, forKey: SecureProximityStateStore.key)
+        signal.fire()
+
+        #expect(log.events == [.arrived(targetId: "t1")])
+        #expect(degraded.currentProximity == .inside)
+    }
+
+    @Test func reseedWhileStillUnreadableChangesNothing() throws {
+        let (degraded, store, signal, original) = try makeDegraded()
+        degraded.onGeofenceTransition(targetId: "t1", state: .outside)
+
+        signal.fire()
+
+        #expect(degraded.currentProximity == .outside)
+        #expect(store.rawData(forKey: SecureProximityStateStore.key) == original)
+    }
+
+    @Test func reseedResetsTheLatchSoLaterTransitionsPersist() throws {
+        let (degraded, store, signal, _) = try makeDegraded()
+        store.setUnavailable(false, forKey: SecureProximityStateStore.key)
+        signal.fire()
+
+        degraded.onGeofenceTransition(targetId: "t1", state: .outside)
+
+        #expect(ProximityRepository(store: SecureProximityStateStore(store: store)).currentProximity == .outside)
+    }
+
+    @Test func reseedIsANoOpForAHealthyStore() {
+        let store = FakeProximityStateStore(state: .inside, targetId: "t1")
+        let signal = FakeProtectedDataSignal()
+        let repo = ProximityRepository(store: store, protectedData: signal)
+
+        signal.fire()
+
+        #expect(repo.currentProximity == .inside)
+        #expect(store.saveCount == 0)
     }
 }

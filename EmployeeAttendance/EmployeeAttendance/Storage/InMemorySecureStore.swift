@@ -39,6 +39,7 @@ final class InMemorySecureStore: SecureStore {
         storage.removeAll()
     }
 
+#if DEBUG
     /// Test hook: plant raw bytes under a key, for example to simulate a corrupt store.
     func setRawData(_ data: Data, forKey key: String) {
         storage[key] = data
@@ -53,4 +54,5 @@ final class InMemorySecureStore: SecureStore {
     func rawData(forKey key: String) -> Data? {
         storage[key]
     }
+#endif
 }

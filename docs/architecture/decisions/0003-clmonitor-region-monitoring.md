@@ -34,3 +34,32 @@ also iOS 17.
 - `CLCircularRegion` with delegate callbacks: deprecated in favor of `CLMonitor` and harder to
   bridge into structured concurrency.
 - Keeping iOS 26.4: does not build with the installed toolchain and excludes most devices.
+
+## Amendment (2026-12-03): idempotent registration and the event relay
+
+The decision (`CLMonitor` behind `GeofenceRegistrar`, iOS 17 minimum) is unchanged. Building it
+changed two details of how `RegionMonitor` is used.
+
+- **Events are awaited by a separate launch task.** `RegionMonitor` does not start its own event
+  loop. It opens the monitor named `work_location_region` lazily, on the first `events()` or
+  `register(_:proximity:)` call, and shares that one instance between them. `GeofenceEventRelay`,
+  a `launchTasks` entry, iterates `events()` and commits each transition into
+  `ProximityRepository`. `LocationFeatureCoordinator`, a foreground task, only registers and
+  clears. Overview section 8 states the launch rule.
+- **Registration is idempotent instead of remove-then-add.** `register(_:proximity:)` reads the
+  conditions persisted under the monitor name and asks the pure `RegionRegistrationPlan.plan` what
+  to change. Every other identifier is removed. A condition with the same id and the same center
+  and radius is left untouched, because re-adding it resets what the OS believes about inside and
+  outside and can swallow a pending departure. A changed center or radius is removed and re-added.
+  A new condition is added `assuming: .satisfied` only when the app's proximity is `inside`, else
+  `.unsatisfied`, and the monitor corrects a wrong assumption with an event.
+
+Consequences:
+
+- Delivering a relaunch event does not depend on the coordinator, which waits for the foreground
+  gate.
+- Registration that finds the same condition reads the monitor's records but makes no `add` or
+  `remove` call for it, so the reconcile after every launch does not disturb the OS state.
+- Geometry equality is exact `Double` comparison, and a same-geometry record in `.unmonitored`
+  state is left untouched. Both are carried follow-ups
+  ([Minor 2 and Minor 5](../../features/location-tracking.md#known-issues-and-follow-ups)).

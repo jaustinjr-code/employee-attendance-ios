@@ -34,7 +34,13 @@ behavior and the iOS structure, not the Kotlin shape.
    `DefaultWorkLocationRepository` does.
 4. **Wire it.** Add the property to the `AppContainer` protocol, implement it as a `lazy var` in
    `DefaultAppContainer`, add it to `UITestAppContainer`, and pass it into the consuming view
-   model's `make(_:)` factory.
+   model's `make(_:)` factory. A new platform seam also gets a `make<Seam>` factory parameter on
+   `DefaultAppContainer.init` that defaults to the real implementation, and `UITestAppContainer`
+   passes a fake through it (`makeGeofenceRegistrar: { UITestGeofenceRegistrar() }`). Put the
+   UI-test fake in `App/`, next to `UITestLocationSeams.swift`. Keep a dependency that only
+   app-lifetime coordination may use as a `private lazy var` and leave it off the protocol, as
+   `geofenceRegistrar` and `locationTrackingController` are. The rules and the current list of
+   factory parameters are in [overview.md section 4](../architecture/overview.md#4-dependency-injection).
 5. **View model.** `@MainActor @Observable final class`. Expose one `UiState` struct with raw
    fields plus derived computed properties, so views never re-derive policy.
 6. **Views.** A container view owns the view model and passes `uiState` and closures to a
@@ -44,7 +50,8 @@ behavior and the iOS structure, not the Kotlin shape.
 8. **Route.** A new screen is a `case` on `Route` and a branch in `RootView`'s
    `navigationDestination(for:)`.
 9. **Info.plist and capabilities.** Purpose strings are `INFOPLIST_KEY_*` build settings on the
-   app target. Background modes need an `Info.plist` file. See "Adding an Info.plist key" below.
+   app target. Array keys such as background modes go in `Info.plist`. See "Adding an Info.plist
+   key" below.
 10. **Tests**, per [testing.md](testing.md).
 11. **Docs.** Flip the parity row to `Built`, update the overview package map status, and add or
     update `docs/features/<feature>.md`.
@@ -65,11 +72,15 @@ second language is added, localize them by extracting an `InfoPlist.xcstrings` c
 change. The reasoning is in
 [coding-guidelines.md](../coding-guidelines.md#strings-and-localization).
 
-Array keys such as `UIBackgroundModes` need a real file. Create
-`EmployeeAttendance/EmployeeAttendance/Info.plist` with only the extra keys, set
-`INFOPLIST_FILE = EmployeeAttendance/Info.plist` on the app target, and add the file to the
-synchronized group's membership exceptions so it is not also copied as a resource. Without the
-exception the build fails with "Multiple commands produce Info.plist".
+Array keys go in the real file, `EmployeeAttendance/EmployeeAttendance/Info.plist`. Today it holds
+only `UIBackgroundModes` = `location`. Add your key to that file, and keep it to keys that cannot
+be `INFOPLIST_KEY_*` settings. Xcode merges the file with the generated keys, because the target
+sets both `GENERATE_INFOPLIST_FILE = YES` and `INFOPLIST_FILE = EmployeeAttendance/Info.plist`, in
+Debug and Release. The file is listed in the synchronized root group's `membershipExceptions` so
+it is not also copied as a resource. Without that exception the build fails with "Multiple
+commands produce Info.plist". A new background mode or entitlement also changes
+[overview.md](../architecture/overview.md) and the `project.pbxproj` and `Info.plist` rows in
+[change-impact-map.md](change-impact-map.md).
 
 ---
 

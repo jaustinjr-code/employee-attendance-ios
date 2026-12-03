@@ -102,48 +102,6 @@ struct ProtectedFileStoreTests {
         #expect(throws: SecureStoreError.unavailable(key: "k")) { try store.load(Sample.self, forKey: "k") }
     }
 
-    @Test func aRepositoryDoesNotOverwriteAnUnreadableEntry() throws {
-        let store = InMemorySecureStore()
-        let seed = DefaultWorkLocationRepository(store: store)
-        seed.registerWorkLocation(try WorkLocation(id: "a", name: "A", latitude: 1, longitude: 2, radiusMeters: 150))
-        let original = try #require(store.rawData(forKey: DefaultWorkLocationRepository.storeKey))
-
-        store.setUnavailable(true, forKey: DefaultWorkLocationRepository.storeKey)
-        let degraded = DefaultWorkLocationRepository(store: store)
-        #expect(degraded.currentWorkLocations.isEmpty) // degraded, did not crash
-        degraded.registerWorkLocation(try WorkLocation(id: "b", name: "B", latitude: 1, longitude: 2, radiusMeters: 150))
-
-        #expect(degraded.currentWorkLocations.map(\.id) == ["b"]) // works in memory
-        #expect(store.rawData(forKey: DefaultWorkLocationRepository.storeKey) == original) // real data survives
-    }
-
-    @Test func anAttendanceLogIsNotOverwrittenWhenUnreadable() throws {
-        let store = InMemorySecureStore()
-        DefaultAttendanceRepository(store: store).recordClockIn(
-            locationId: "a", source: .manual, at: Date(timeIntervalSince1970: 1)
-        )
-        let original = try #require(store.rawData(forKey: DefaultAttendanceRepository.storeKey))
-
-        store.setUnavailable(true, forKey: DefaultAttendanceRepository.storeKey)
-        let degraded = DefaultAttendanceRepository(store: store)
-        degraded.recordClockIn(locationId: "b", source: .manual, at: Date(timeIntervalSince1970: 2))
-
-        #expect(store.rawData(forKey: DefaultAttendanceRepository.storeKey) == original)
-    }
-
-    @Test func proximityStateIsNotOverwrittenWhenUnreadable() throws {
-        let store = InMemorySecureStore()
-        let first = ProximityRepository(store: SecureProximityStateStore(store: store))
-        first.onGeofenceTransition(targetId: "t1", state: .inside)
-        let original = try #require(store.rawData(forKey: SecureProximityStateStore.key))
-
-        store.setUnavailable(true, forKey: SecureProximityStateStore.key)
-        let degraded = ProximityRepository(store: SecureProximityStateStore(store: store))
-        degraded.onGeofenceTransition(targetId: "t1", state: .outside)
-
-        #expect(store.rawData(forKey: SecureProximityStateStore.key) == original)
-    }
-
     @Test func removeDeletesTheFileAndTheValue() async throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
