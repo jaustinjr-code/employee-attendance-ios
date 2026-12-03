@@ -64,3 +64,6 @@ fastlane/screenshots/**/*.png
 fastlane/test_output
 EmployeeAttendance/EmployeeAttendance.xcodeproj/
 EmployeeAttendance/EmployeeAttendance.xcodeproj/
+
+CLAUDE.md
+.claude/
