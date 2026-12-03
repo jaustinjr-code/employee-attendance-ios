@@ -62,8 +62,15 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
-EmployeeAttendance/EmployeeAttendance.xcodeproj/
-EmployeeAttendance/EmployeeAttendance.xcodeproj/
+# The .xcodeproj is tracked (synchronized folders keep project.pbxproj churn low);
+# per-user state is covered by xcuserdata/ above.
+*.xcuserstate
+
+# Build output
+DerivedData/
+*.xcresult
 
 CLAUDE.md
 .claude/
+# Local validation output
+build/

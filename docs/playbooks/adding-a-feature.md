@@ -1,0 +1,77 @@
+# Adding a Feature
+
+You build a feature in layer order, from the model up to the view, and each layer gets its tests
+before the next one starts. Find the row in [android-parity.md](../architecture/android-parity.md)
+you are delivering first, and read the matching Android source for behavior. Match the Android
+behavior and the iOS structure, not the Kotlin shape.
+
+---
+
+## Before you write code
+
+1. Read [overview.md](../architecture/overview.md) sections 2, 3, and 8.
+2. Find the closest existing iOS feature and read it end to end. Once one feature exists, the
+   second one is its sibling, not a new design.
+3. Read the Android implementation for the parity row. The Android repository is a sibling
+   checkout at `../employee-attendance-android`.
+4. Check [change-impact-map.md](change-impact-map.md) for every file you will touch.
+
+---
+
+## Steps
+
+1. **Model.** A `struct` that is `Sendable`, `Codable` where it is stored, and `Equatable`.
+   Validate in a throwing `init` and throw a typed error. Add a projection function when another
+   layer needs a different shape (`WorkLocation.geofenceTarget()`).
+2. **Seam.** Anything that touches Core Location, UserNotifications, MapKit, `UIApplication`, or
+   the file system gets a protocol in the same file as its default implementation
+   (`LocationTracker.swift` holds `protocol LocationTracker` and `CoreLocationTracker`).
+3. **Repository.** `@MainActor final class` with a private `CurrentValueSubject` and a public
+   `AnyPublisher` plus `current`. Persist through `SecureStore`. No `await` between reading and
+   writing state.
+4. **Wire it.** Add the property to the `AppContainer` protocol, implement it as a `lazy var` in
+   `DefaultAppContainer`, add it to `UITestAppContainer`, and pass it into the consuming view
+   model's `make(_:)` factory.
+5. **View model.** `@MainActor @Observable final class`. Expose one `UiState` struct with raw
+   fields plus derived computed properties, so views never re-derive policy.
+6. **Views.** A container view owns the view model and passes `uiState` and closures to a
+   stateless content view. The content view gets `#Preview("Light")` and `#Preview("Dark")`.
+7. **Strings and identifiers.** Every visible string goes in `Localizable.xcstrings`, keyed
+   `feature.element.purpose`. Every interactive element gets an `AccessibilityID`.
+8. **Route.** A new screen is a `case` on `Route` and a branch in `RootView`'s
+   `navigationDestination(for:)`.
+9. **Info.plist and capabilities.** Purpose strings are `INFOPLIST_KEY_*` build settings on the
+   app target. Background modes need an `Info.plist` file. See "Adding an Info.plist key" below.
+10. **Tests**, per [testing.md](testing.md).
+11. **Docs.** Flip the parity row to `Built`, update the overview package map status, and add or
+    update `docs/features/<feature>.md`.
+
+---
+
+## Adding an Info.plist key
+
+The app target generates its Info.plist (`GENERATE_INFOPLIST_FILE = YES`). Simple string keys go
+in the target's build settings as `INFOPLIST_KEY_<Key>`, for example
+`INFOPLIST_KEY_NSLocationWhenInUseUsageDescription`.
+
+Array keys such as `UIBackgroundModes` need a real file. Create
+`EmployeeAttendance/EmployeeAttendance/Info.plist` with only the extra keys, set
+`INFOPLIST_FILE = EmployeeAttendance/Info.plist` on the app target, and add the file to the
+synchronized group's membership exceptions so it is not also copied as a resource. Without the
+exception the build fails with "Multiple commands produce Info.plist".
+
+---
+
+## Anti-patterns
+
+| Don't | Do |
+| --- | --- |
+| Create a `CLLocationManager` in a view model or view | read `LocationStateRepository` or `LocationPermissionRepository` |
+| Pass `AppContainer` into a view | add a field to the `UiState` struct |
+| Compare `CLAuthorizationStatus` at a call site | use `LocationAccessLevel`'s derived booleans |
+| Build a view model per destination when it is meant to be shared | create it once in `RootView` |
+| Request authorization or start a background session at launch | put it behind `ForegroundGate` |
+| `await` inside a repository's read-modify-write | compute, then commit synchronously on the main actor |
+| Add a Swift package to solve a design problem | compose it from repository, seam, and view model, or ask first |
+| Hardcode a color or font | use `UI/Theme/` tokens |
+| Log a coordinate or address with default privacy | `logger.debug("\(lat, privacy: .private)")` |

@@ -1,0 +1,52 @@
+name: iOS Tests
+
+# The automated gate a change must clear before it is proposed for merge. It runs
+# scripts/validate.sh, the same script developers and agents run locally, so CI and local results
+# mean the same thing.
+on:
+  pull_request:
+  push:
+    branches: [main, v2]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Newest Xcode 26.x on the runner is selected below. The simulator is chosen by the script
+  # (newest iOS runtime, first iPhone). Pin SIMULATOR here once screenshot goldens exist, because
+  # goldens are only reproducible against a fixed device and OS.
+  XCODE_MAJOR: '26'
+
+jobs:
+  validate:
+    name: Build (warnings as errors), unit and UI tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_${XCODE_MAJOR}*.app | sort -V | tail -1)"
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Build for testing
+        run: scripts/validate.sh build
+
+      - name: Unit tests
+        run: scripts/validate.sh unit
+
+      - name: UI tests
+        run: scripts/validate.sh ui
+
+      - name: Upload result bundles
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcresult
+          path: build/results/
+          if-no-files-found: ignore
