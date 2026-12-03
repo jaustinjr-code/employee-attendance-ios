@@ -243,4 +243,86 @@ struct DefaultLocationPermissionRepositoryTests {
 
         #expect(make(store: store).repo.currentPromptState.dismissedPrompts == [.enableForeground])
     }
+
+    // MARK: Re-seed after an unreadable store
+
+    private func makeDegraded() throws -> (repo: DefaultLocationPermissionRepository, store: InMemorySecureStore, signal: FakeProtectedDataSignal) {
+        let store = InMemorySecureStore()
+        let seed = make(whenInUse, store: store).repo
+        seed.dismissPrompt(.enableForeground)
+        seed.requestAlways()
+        store.setUnavailable(true, forKey: DefaultLocationPermissionRepository.storeKey)
+        let signal = FakeProtectedDataSignal()
+        let repo = DefaultLocationPermissionRepository(
+            authorizer: FakeLocationAuthorizer(state: whenInUse),
+            notifications: FakeNotificationAuthorizer(),
+            store: store,
+            protectedData: signal
+        )
+        return (repo, store, signal)
+    }
+
+    @Test func reseedMergesDismissalsAndHasRequestedAlways() throws {
+        let (degraded, store, signal) = try makeDegraded()
+        degraded.dismissPrompt(.upgradeToAlways)
+        #expect(degraded.currentPromptState.hasRequestedAlways == false) // not known while degraded
+
+        store.setUnavailable(false, forKey: DefaultLocationPermissionRepository.storeKey)
+        signal.fire()
+
+        #expect(degraded.currentPromptState.dismissedPrompts == [.enableForeground, .upgradeToAlways])
+        #expect(degraded.currentPromptState.hasRequestedAlways) // the stored fact is back
+        #expect(degraded.requestAlways() == .requiresSettings)
+        let reloaded = make(whenInUse, store: store).repo
+        #expect(reloaded.currentPromptState == degraded.currentPromptState) // written back
+    }
+
+    @Test func reseedWhileStillUnreadableChangesNothing() throws {
+        let (degraded, _, signal) = try makeDegraded()
+        degraded.dismissPrompt(.upgradeToAlways)
+
+        signal.fire()
+
+        #expect(degraded.currentPromptState.dismissedPrompts == [.upgradeToAlways])
+    }
+
+    @Test func clearAllWhileDegradedKeepsTheStoredEntryBecauseItHoldsAnOSFact() throws {
+        let (degraded, store, _) = try makeDegraded()
+        degraded.clearAll()
+        store.setUnavailable(false, forKey: DefaultLocationPermissionRepository.storeKey)
+
+        #expect(make(whenInUse, store: store).repo.currentPromptState.hasRequestedAlways)
+    }
+
+    // MARK: requiresSettings rule
+
+    @Test(arguments: [
+        (LocationPermissionPrompt.enableForeground, LocationPermissionState.notDetermined, false, false),
+        (.enableForeground, LocationPermissionState(accessLevel: .none, requiresSettings: true), false, true),
+        (.enableForeground, LocationPermissionState(accessLevel: .whenInUse), false, false),
+        (.enableForeground, LocationPermissionState(accessLevel: .always), true, false),
+        (.upgradeToAlways, LocationPermissionState(accessLevel: .whenInUse), false, false),
+        (.upgradeToAlways, LocationPermissionState(accessLevel: .whenInUse), true, true),
+        (.upgradeToAlways, LocationPermissionState(accessLevel: .always), true, false),
+        (.upgradeToAlways, LocationPermissionState(accessLevel: .none, requiresSettings: true), true, false),
+    ])
+    func theSettingsOnlyRuleIsOwnedByOneFunction(
+        prompt: LocationPermissionPrompt,
+        permission: LocationPermissionState,
+        hasRequestedAlways: Bool,
+        expected: Bool
+    ) {
+        let promptState = LocationPermissionPromptState(hasRequestedAlways: hasRequestedAlways)
+        #expect(LocationPermissionPrompt.requiresSettings(for: prompt, permission: permission, promptState: promptState) == expected)
+        // The test fake uses the same function, so it cannot drift from the real repository.
+        let fake = FakeLocationPermissionRepository(permission: permission, promptState: promptState)
+        #expect(fake.requiresSettings(for: prompt) == expected)
+    }
+
+    @Test func requestWhenInUseGoesThroughTheSameRuleAsTheDialogs() {
+        let (repo, authorizer, _, _) = make(denied)
+        #expect(repo.requestWhenInUse() == .requiresSettings)
+        #expect(authorizer.whenInUseRequestCount == 0)
+        #expect(repo.requiresSettings(for: .enableForeground)) // the same answer the dialogs use
+    }
 }

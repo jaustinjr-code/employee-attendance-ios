@@ -6,7 +6,7 @@ import OSLog
 /// App-scoped source of truth for the user's proximity to the active worksite. Two producers feed it:
 ///
 /// - OS region monitoring calls `onGeofenceTransition(targetId:state:)` (background path).
-/// - Foreground tracking calls `onLocation(_:target:)` with each fix, and this class computes the
+/// - Foreground tracking calls `onLocation(_:target:)` with each `LocationSample`, and this class computes the
 ///   transition itself with `ProximityCalculator`.
 ///
 /// Both converge here, so consumers see one `proximity` state and one `events` stream regardless of
@@ -40,18 +40,45 @@ final class ProximityRepository: ProximityUpdater {
     private let eventsSubject = PassthroughSubject<ProximityEvent, Never>()
     private var lastTargetId: String?
     private let logger = AppLog.logger("ProximityRepository")
+    private var reseedSubscription: AnyCancellable?
 
     /// Seeds from the persisted state, so a region exit delivered to a freshly relaunched process
     /// still sees the previous `inside` and emits `departed` instead of swallowing it.
     init(
         store: any ProximityStateStore,
-        exitBufferMeters: Double = ProximityCalculator.defaultExitBufferMeters
+        exitBufferMeters: Double = ProximityCalculator.defaultExitBufferMeters,
+        protectedData: any ProtectedDataSignal = UIApplicationProtectedDataSignal()
     ) {
         self.store = store
         self.exitBufferMeters = exitBufferMeters
         self.proximitySubject = CurrentValueSubject(store.load())
         self.lastTargetId = store.loadTargetId()
         logger.debug("seeded from store: state=\(self.proximitySubject.value.rawValue, privacy: .public)")
+        reseedSubscription = protectedData.protectedDataAvailable.sink { [weak self] in self?.reseed() }
+    }
+
+    /// Reconciles with the store after it was unreadable at construction. Does nothing when the store
+    /// was never degraded or is still unreadable.
+    ///
+    /// **Merge rule:** whatever was committed in memory while degraded wins, because it is newer than
+    /// disk, and is written back. If nothing was committed, the persisted state is adopted silently
+    /// (no event), so the next exit still emits `departed`. One extra rule closes the missed-departure
+    /// window (parity G4): disk says `inside`, memory says `outside` for the same target, so the user
+    /// left while we could not read, and `departed` is emitted now. Synchronous end to end.
+    func reseed() {
+        guard let persisted = store.recoverIfDegraded() else { return }
+        let memory = proximitySubject.value
+        guard memory != .unknown || lastTargetId != nil else {
+            lastTargetId = persisted.targetId
+            if persisted.state != .unknown { proximitySubject.send(persisted.state) }
+            logger.debug("reseed: adopted \(persisted.state.rawValue, privacy: .public)")
+            return
+        }
+        if persisted.state == .inside, memory == .outside, let targetId = lastTargetId, persisted.targetId == targetId {
+            eventsSubject.send(.departed(targetId: targetId))
+        }
+        store.save(state: memory, targetId: lastTargetId)
+        logger.debug("reseed: kept in-memory \(memory.rawValue, privacy: .public)")
     }
 
     /// Feed from OS region transitions (background path).
@@ -61,9 +88,9 @@ final class ProximityRepository: ProximityUpdater {
     }
 
     /// Feed from the foreground location stream. Computes the transition with hysteresis.
-    func onLocation(_ coordinate: CLLocationCoordinate2D, target: GeofenceTarget) {
+    func onLocation(_ sample: LocationSample, target: GeofenceTarget) {
         clearStaleStateIfTargetChanged(to: target.id)
-        let distance = ProximityCalculator.distanceMeters(from: coordinate, to: target)
+        let distance = ProximityCalculator.distanceMeters(from: sample.coordinate, to: target)
         let next = ProximityCalculator.evaluate(
             current: proximitySubject.value,
             distanceMeters: distance,

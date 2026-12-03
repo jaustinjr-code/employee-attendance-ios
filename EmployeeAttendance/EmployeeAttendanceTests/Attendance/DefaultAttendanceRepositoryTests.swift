@@ -143,4 +143,86 @@ struct DefaultAttendanceRepositoryTests {
             repo.recordClockIn(locationId: "a", source: .manual)
         }
     }
+
+    // MARK: Unreadable store
+
+    private let key = DefaultAttendanceRepository.storeKey
+
+    private func makeDegraded() throws -> (repo: DefaultAttendanceRepository, store: InMemorySecureStore, signal: FakeProtectedDataSignal, original: Data) {
+        let store = InMemorySecureStore()
+        let seeding = makeRepo(store: store)
+        seeding.recordClockIn(locationId: "a", source: .manual, at: date(1))
+        let original = try #require(store.rawData(forKey: key))
+        store.setUnavailable(true, forKey: key)
+        let signal = FakeProtectedDataSignal()
+        return (DefaultAttendanceRepository(store: store, protectedData: signal), store, signal, original)
+    }
+
+    @Test func anAttendanceLogIsNotOverwrittenWhenUnreadable() throws {
+        let (degraded, store, _, original) = try makeDegraded()
+
+        degraded.recordClockIn(locationId: "b", source: .manual, at: date(2))
+
+        #expect(degraded.currentAttendance["b"]?.isClockedIn == true) // works in memory
+        #expect(store.rawData(forKey: key) == original)
+    }
+
+    @Test func reseedMergesStoredEventsFirstThenEventsRecordedWhileDegraded() throws {
+        let (degraded, store, signal, _) = try makeDegraded()
+        degraded.recordClockOut(locationId: "a", source: .auto, at: date(5))
+        degraded.recordClockIn(locationId: "b", source: .auto, at: date(6))
+
+        store.setUnavailable(false, forKey: key)
+        signal.fire()
+
+        #expect(degraded.currentAttendance["a"]?.lastClockIn == date(1)) // stored history is back
+        #expect(degraded.currentAttendance["a"]?.lastClockOut == date(5)) // nothing recorded while degraded was lost
+        #expect(degraded.currentAttendance["b"]?.lastClockIn == date(6))
+        let reloaded = makeRepo(store: store)
+        #expect(reloaded.currentAttendance == degraded.currentAttendance) // and it was written back
+    }
+
+    @Test func reseedWhileStillUnreadableChangesNothing() throws {
+        let (degraded, store, signal, original) = try makeDegraded()
+        degraded.recordClockIn(locationId: "b", source: .manual, at: date(2))
+
+        signal.fire()
+
+        #expect(degraded.currentAttendance["a"] == nil)
+        #expect(store.rawData(forKey: key) == original)
+    }
+
+    @Test func reseedResetsTheLatchSoLaterEventsPersist() throws {
+        let (degraded, store, signal, _) = try makeDegraded()
+        store.setUnavailable(false, forKey: key)
+        signal.fire()
+
+        degraded.recordClockIn(locationId: "c", source: .manual, at: date(9))
+
+        #expect(makeRepo(store: store).currentAttendance["c"]?.lastClockIn == date(9))
+    }
+
+    @Test func undoWhileDegradedOnlyRemovesInMemoryEventsAndSurvivesReseed() throws {
+        let (degraded, store, signal, _) = try makeDegraded()
+        degraded.recordClockIn(locationId: "b", source: .manual, at: date(2))
+        degraded.undoLast(locationId: "b")
+
+        store.setUnavailable(false, forKey: key)
+        signal.fire()
+
+        #expect(degraded.currentAttendance["b"] == nil)
+        #expect(degraded.currentAttendance["a"]?.lastClockIn == date(1))
+    }
+
+    @Test func clearAllWhileDegradedRemovesTheUnreadableEntryAndPersistsAgain() throws {
+        let (degraded, store, _, original) = try makeDegraded()
+
+        degraded.clearAll()
+        store.setUnavailable(false, forKey: key)
+
+        #expect(store.rawData(forKey: key) != original)
+        #expect(makeRepo(store: store).currentAttendance.isEmpty) // the old log is gone for good
+        degraded.recordClockIn(locationId: "c", source: .manual, at: date(9))
+        #expect(makeRepo(store: store).currentAttendance["c"]?.lastClockIn == date(9))
+    }
 }

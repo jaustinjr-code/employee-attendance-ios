@@ -17,7 +17,12 @@ final class UITestAppContainer: AppContainer {
             secureStore: store,
             now: now,
             makeLocationAuthorizer: { UITestLocationAuthorizer(access: access) },
-            makeNotificationAuthorizer: { UITestNotificationAuthorizer() }
+            makeNotificationAuthorizer: { UITestNotificationAuthorizer() },
+            makeLocationTracker: { UITestLocationTracker() },
+            makeBackgroundSession: { UITestBackgroundLocationSession() },
+            makeGeofenceRegistrar: { UITestGeofenceRegistrar() },
+            makeProtectedDataSignal: { UITestProtectedDataSignal() },
+            makeActivationSignal: { UITestActivationSignal() }
         )
     }
 
@@ -26,9 +31,12 @@ final class UITestAppContainer: AppContainer {
     var proximityRepository: ProximityRepository { base.proximityRepository }
     var locationPermissionRepository: any LocationPermissionRepository { base.locationPermissionRepository }
     var foregroundGate: any ForegroundGate { base.foregroundGate }
+    var locationStateRepository: any LocationStateRepository { base.locationStateRepository }
+    var locationTracker: any LocationTracker { base.locationTracker }
 
     func makeAppStartup() -> AppStartup {
-        // No app-lifetime tasks under UI tests.
-        AppStartup(foregroundGate: foregroundGate, launchTasks: [], foregroundTasks: [])
+        // The same placement as production. Every platform seam underneath is a UI-test fake, so the
+        // tasks run the real policy with no CLMonitor, no background session, and no location updates.
+        base.makeAppStartup()
     }
 }

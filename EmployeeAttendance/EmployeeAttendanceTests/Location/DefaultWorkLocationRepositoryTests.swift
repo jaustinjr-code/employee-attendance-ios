@@ -152,4 +152,114 @@ struct DefaultWorkLocationRepositoryTests {
         #expect(remote.deletedIds == ["a"])
         #expect(repo.currentWorkLocations.isEmpty)
     }
+
+    // MARK: Unreadable store
+
+    private let key = DefaultWorkLocationRepository.storeKey
+
+    private func makeDegraded(
+        seed: [String] = ["a"],
+        activeId: String? = nil
+    ) throws -> (repo: DefaultWorkLocationRepository, store: InMemorySecureStore, signal: FakeProtectedDataSignal, original: Data) {
+        let store = InMemorySecureStore()
+        let seeding = DefaultWorkLocationRepository(store: store)
+        for id in seed { seeding.registerWorkLocation(try office(id)) }
+        if let activeId { seeding.setActiveWorkLocation(id: activeId) }
+        let original = try #require(store.rawData(forKey: key))
+        store.setUnavailable(true, forKey: key)
+        let signal = FakeProtectedDataSignal()
+        return (DefaultWorkLocationRepository(store: store, protectedData: signal), store, signal, original)
+    }
+
+    @Test func aRepositoryDoesNotOverwriteAnUnreadableEntry() throws {
+        let (degraded, store, _, original) = try makeDegraded()
+        #expect(degraded.currentWorkLocations.isEmpty) // degraded, did not crash
+
+        degraded.registerWorkLocation(try office("b"))
+
+        #expect(ids(degraded) == ["b"]) // works in memory
+        #expect(store.rawData(forKey: key) == original) // real data survives
+    }
+
+    @Test func reseedWhileStillUnreadableChangesNothing() throws {
+        let (degraded, store, signal, original) = try makeDegraded()
+        degraded.registerWorkLocation(try office("b"))
+
+        signal.fire()
+
+        #expect(ids(degraded) == ["b"])
+        #expect(store.rawData(forKey: key) == original)
+    }
+
+    @Test func reseedMergesStoredWorksitesWithOnesRegisteredWhileDegraded() throws {
+        let (degraded, store, signal, _) = try makeDegraded(seed: ["a", "c"])
+        degraded.registerWorkLocation(try office("b"))
+
+        store.setUnavailable(false, forKey: key)
+        signal.fire()
+
+        #expect(ids(degraded) == ["a", "c", "b"]) // stored first, then in-memory
+        #expect(DefaultWorkLocationRepository(store: store).currentWorkLocations.map(\.id) == ["a", "c", "b"]) // written back
+    }
+
+    @Test func reseedKeepsTheInMemoryEditWhenTheSameIdWasRegisteredWhileDegraded() throws {
+        let (degraded, store, signal, _) = try makeDegraded(seed: ["a"])
+        degraded.registerWorkLocation(try office("a", name: "Edited"))
+
+        store.setUnavailable(false, forKey: key)
+        signal.fire()
+
+        #expect(degraded.currentWorkLocations.map(\.name) == ["Edited"])
+    }
+
+    @Test func reseedDoesNotResurrectAWorksiteRemovedWhileDegraded() throws {
+        let (degraded, store, signal, _) = try makeDegraded(seed: ["a", "b"])
+        degraded.registerWorkLocation(try office("b"))
+        degraded.removeWorkLocation(id: "b")
+
+        store.setUnavailable(false, forKey: key)
+        signal.fire()
+
+        #expect(ids(degraded) == ["a"])
+    }
+
+    @Test func reseedActiveIsTheInMemoryOneElseTheStoredOne() throws {
+        let (untouched, store1, signal1, _) = try makeDegraded(seed: ["a", "b"], activeId: "b")
+        store1.setUnavailable(false, forKey: key)
+        signal1.fire()
+        #expect(untouched.currentActiveWorkLocation?.id == "b") // stored active adopted
+
+        let (edited, store2, signal2, _) = try makeDegraded(seed: ["a", "b"], activeId: "b")
+        edited.registerWorkLocation(try office("z"))
+        store2.setUnavailable(false, forKey: key)
+        signal2.fire()
+        #expect(edited.currentActiveWorkLocation?.id == "z") // the user's latest action wins
+    }
+
+    @Test func reseedPublishesTheMergedStateAndPersistsAgain() throws {
+        let (degraded, store, signal, _) = try makeDegraded()
+        var seen: [[String]] = []
+        let cancellable = degraded.workLocations.sink { seen.append($0.map(\.id)) }
+        store.setUnavailable(false, forKey: key)
+
+        signal.fire()
+        degraded.registerWorkLocation(try office("n")) // the latch was reset, so this persists
+
+        #expect(seen.first == [] && seen.contains(["a"]))
+        #expect(DefaultWorkLocationRepository(store: store).currentWorkLocations.map(\.id) == ["a", "n"])
+        withExtendedLifetime(cancellable) {}
+    }
+
+    @Test func clearAllWhileDegradedRemovesTheUnreadableEntryAndPersistsAgain() throws {
+        let (degraded, store, _, original) = try makeDegraded()
+        degraded.registerWorkLocation(try office("b"))
+
+        degraded.clearAll()
+
+        #expect(store.rawData(forKey: key) != original)
+        store.setUnavailable(false, forKey: key)
+        #expect(DefaultWorkLocationRepository(store: store).currentWorkLocations.isEmpty) // "a" is gone for good
+        degraded.registerWorkLocation(try office("c"))
+        #expect(DefaultWorkLocationRepository(store: store).currentWorkLocations.map(\.id) == ["c"]) // persists again
+    }
 }

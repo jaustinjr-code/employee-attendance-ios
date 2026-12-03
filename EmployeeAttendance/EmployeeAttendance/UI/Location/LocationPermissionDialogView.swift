@@ -62,14 +62,14 @@ struct LocationPermissionDialogView: View {
     }
 }
 
-#Preview("Enable, light") {
+#Preview("Light") {
     LocationPermissionDialogView(
         content: .make(prompt: .enableForeground, requiresSettings: false),
         onConfirm: {}, onDismiss: {}
     )
 }
 
-#Preview("Enable, dark") {
+#Preview("Dark") {
     LocationPermissionDialogView(
         content: .make(prompt: .enableForeground, requiresSettings: false),
         onConfirm: {}, onDismiss: {}

@@ -43,6 +43,8 @@ A green unit run alone does not validate a change that touches UI or Core Locati
 | Domain model, validation, pure policy (`ProximityCalculator`, `LocationPowerPolicy`, prompt policy) | Swift Testing `@Test` | `EmployeeAttendanceTests` |
 | Repository | Swift Testing with `InMemorySecureStore` and fake seams | `EmployeeAttendanceTests` |
 | View model | Swift Testing, `@MainActor` suite, fake repositories | `EmployeeAttendanceTests` |
+| Coordination (`LocationFeatureCoordinator`, `LocationTrackingController`, `GeofenceEventRelay`) | Swift Testing, `@MainActor` suite, fake seams, `settle` and `quiesce` instead of sleeps | `EmployeeAttendanceTests` |
+| Launch versus foreground placement of startup tasks | Swift Testing over a real `DefaultAppContainer` with fake seams passed through its `make<Seam>` parameters and a `FakeForegroundGate` (`Coordination/AppGraphStartupPlacementTests.swift`) | `EmployeeAttendanceTests` |
 | `ProtectedFileStore` persistence and file protection attributes | Swift Testing against a temporary directory. `onDiskFileHasTheProtectionClass` runs only on a device and shows as skipped on the simulator, which does not report a protection class. The simulator-safe guard is the `writeOptions` and `directoryAttributes` constant tests | `EmployeeAttendanceTests` |
 | A screen's behavior (what shows, what a tap does, navigation) | XCUITest with `-uiTesting` | `EmployeeAttendanceUITests` |
 | A screen's appearance | screenshot test, **tool not chosen yet** (see open decision below) | |
@@ -63,12 +65,38 @@ authorization. Put those behind a seam and fake them.
   for UI tests only.
 - Mark suites that touch view models or repositories `@MainActor`.
 - Fakes live in `EmployeeAttendanceTests/Fakes/` and are named `Fake<Protocol>`. Reuse an existing
-  fake before writing one.
+  fake before writing one. Three fakes break the folder rule today:
+  `Geofence/FakeGeofenceRegistrar.swift`, `Coordination/FakeAppActivationSignal.swift`, and
+  `Coordination/FakeProximityUpdater.swift`. The rule stands. Move them into `Fakes/` when you next
+  touch them.
 - Never sleep for time. Inject a clock (`any Clock<Duration>`) or a `now: () -> Date` closure.
+  To wait for asynchronous work, use the helpers in `EmployeeAttendanceTests/Coordination/Settle.swift`.
+  `settle { condition }` yields to the main actor until the condition holds and returns whether it
+  did, so you write `#expect(await settle { registrar.registered?.id == "office" })`. `quiesce()`
+  lets already-queued work run before you assert that something did not happen. Both are bounded
+  by a yield count, never by time.
+- `InMemorySecureStore`'s test hooks (`setUnavailable(_:forKey:)`, `setRawData(_:forKey:)`,
+  `rawData(forKey:)`) are compiled only under `#if DEBUG`. Tests build in Debug, so they work
+  there. Do not call them from app code.
+- Each repository that can start degraded tests its own unreadable-store and re-seed paths in its
+  own test file, using `setUnavailable(_:forKey:)` and `FakeProtectedDataSignal`.
 - Two concurrency tests guard `ProximityRepository`: concurrent identical transitions settle on
   that state, and interleaved transitions never corrupt state. Keep them green.
 - `ProximityRepository` has a relaunch test: seed `inside` in the store, construct the repository,
   deliver `outside`, expect `departed`. Do not delete it.
+
+### Fakes for location tracking
+
+| Fake | Path under `EmployeeAttendanceTests/` | Lets a test |
+| --- | --- | --- |
+| `FakeLocationTracker` | `Fakes/` | push fixes with `emit(_:)`, end a stream with `finish()`, and read `requestedConfigs`, `openStreamCount`, and `maxOpenStreamCount` |
+| `FakeBackgroundLocationSession` | `Fakes/` | confirm with `confirm()` or suspend with `suspend()`, and read `startCount`, `stopCount`, and `isRunning` |
+| `FakeLocationStateRepository` | `Fakes/` | record published fixes and status changes |
+| `FakeForegroundLocationCollector` | `Fakes/` | stand in for the collector. No suite uses it yet. It is ready for `LocationViewModel` |
+| `FakeProtectedDataSignal` | `Fakes/` | trigger a re-seed with `fire()` |
+| `FakeGeofenceRegistrar` | `Geofence/` | record `register` and `clear` calls, emit transitions, fail with `registerError`, and park a registration with `suspendsRegister` and `releaseRegister()` |
+| `FakeAppActivationSignal` | `Coordination/` | simulate an activation with `activate()` |
+| `FakeProximityUpdater` | `Coordination/` | record `onLocation(_:target:)` and `reset()` calls |
 
 ---
 
@@ -86,7 +114,7 @@ app.launch()
 
 | Argument | Effect | Status |
 | --- | --- | --- |
-| `-uiTesting` | builds `UITestAppContainer` over an in-memory store, with no startup tasks | Built |
+| `-uiTesting` | builds `UITestAppContainer` over an in-memory store. Startup runs the production launch and foreground tasks over UI-test location seams that never deliver anything | Built |
 | `-uiTestingAccess <none\|whenInUse\|always\|denied>` | sets the authorization `UITestLocationAuthorizer` starts with. Defaults to `always` when absent, so a test that is not about permission never meets a rationale dialog. `denied` ignores requests, as iOS does | Built |
 
 `UITestAppContainer` reads `-uiTestingAccess` through `UITestAccess.fromLaunchArguments()` and
@@ -99,8 +127,14 @@ synchronously the way a user who taps Allow would, so no system prompt ever appe
 app.launchArguments = ["-uiTesting", "-uiTestingAccess", "denied"]
 ```
 
-Fake location, region, and notification-delivery seams join `UITestAppContainer` the same way as
-those features land.
+The location seams are UI-test fakes too, in `App/UITestLocationSeams.swift`:
+`UITestLocationTracker`, `UITestBackgroundLocationSession`, `UITestGeofenceRegistrar`,
+`UITestProtectedDataSignal`, and `UITestActivationSignal`. They never deliver a fix, a session
+confirmation, a region event, or a signal, so a UI run never opens a `CLMonitor` or a background
+session. `UITestAppContainer.makeAppStartup()` forwards to the production one, so
+`GeofenceEventRelay` starts at launch and `LocationFeatureCoordinator` starts once the app is
+active, with production placement. A UI test that needs a fix or a region event changes these
+fakes first. Notification-delivery fakes join the same way when that feature lands.
 
 Query elements by accessibility identifier (`attendance.clockButton`), never by visible text,
 because text is localized. Identifiers are defined once in `AccessibilityID.swift` in the app

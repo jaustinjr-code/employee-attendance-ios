@@ -1,6 +1,12 @@
 import Foundation
 import OSLog
 
+/// What a store held once it became readable again after being unreadable.
+nonisolated struct PersistedProximity: Sendable, Equatable {
+    var state: ProximityState
+    var targetId: String?
+}
+
 /// Persists the last known proximity state so it survives process death.
 ///
 /// This matters for background region monitoring: iOS terminates a suspended app and relaunches it
@@ -16,6 +22,11 @@ protocol ProximityStateStore: AnyObject {
 
     /// Persists the current state and its target id.
     func save(state: ProximityState, targetId: String?)
+
+    /// When the store was unreadable (so `save` was being skipped to protect the real data) and is
+    /// readable now, re-enables saving and returns what is on disk. Returns `nil` when the store was
+    /// never degraded or is still unreadable. Called when protected data becomes available.
+    func recoverIfDegraded() -> PersistedProximity?
 }
 
 /// `ProximityStateStore` over a `SecureStore`.
@@ -52,12 +63,20 @@ final class SecureProximityStateStore: ProximityStateStore {
         store.save(Stored(state: state, targetId: targetId), forKey: Self.key)
     }
 
-    private func read() -> Stored? {
+    func recoverIfDegraded() -> PersistedProximity? {
+        guard !canPersist else { return nil }
         do {
             let stored = try store.load(Stored.self, forKey: Self.key)
-            // A later successful read (protected data became available) re-enables saving.
             canPersist = true
-            return stored
+            return PersistedProximity(state: stored?.state ?? .unknown, targetId: stored?.targetId)
+        } catch {
+            return nil
+        }
+    }
+
+    private func read() -> Stored? {
+        do {
+            return try store.load(Stored.self, forKey: Self.key)
         } catch {
             logger.error("proximity state unavailable; not persisting over it")
             canPersist = false
