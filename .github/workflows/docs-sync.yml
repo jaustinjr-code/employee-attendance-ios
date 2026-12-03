@@ -4,15 +4,18 @@ name: Docs Sync
 # plausibly affect a documented feature, requirement status, or the architecture.
 #
 # Design notes:
-#  - Runs after merge (push), not on the pull request, so the docs PR describes code that actually
-#    shipped and never fights review churn on the feature PR.
+#  - Runs when a pull request is merged into a long-lived branch, not while it is open, so the docs
+#    PR describes code that actually shipped and never fights review churn on the feature PR.
+#    It triggers on `pull_request: closed` (filtered to merged) rather than `push`, because
+#    anthropics/claude-code-action@v1 rejects push events ("Unsupported event type: push").
 #  - The `paths` filter is a cheap pre-gate. Claude makes the real "is this significant?" decision
 #    against the criteria below and exits without a PR when the change is cosmetic.
-#  - `paths` only matches app source and project configuration, so a docs-only push never triggers
-#    this workflow and it cannot loop.
+#  - `paths` only matches app source and project configuration, so a docs-only PR never triggers
+#    this workflow. The job also skips PRs from `docs/auto/` branches, so it cannot loop.
 
 on:
-  push:
+  pull_request:
+    types: [closed]
     branches:
       - main
       - v2
@@ -23,18 +26,21 @@ on:
   workflow_dispatch:
     inputs:
       base_ref:
-        description: 'Compare against this ref (defaults to the previous commit)'
+        description: 'Compare against this ref (defaults to the previous commit of the dispatched branch)'
         required: false
         default: ''
 
 concurrency:
-  group: docs-sync-${{ github.ref }}
+  group: docs-sync-${{ github.event.pull_request.base.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   sync-docs:
-    # Skip merges of the workflow's own documentation PRs.
-    if: "!startsWith(github.event.head_commit.message, 'docs: sync architecture documentation')"
+    # Merged PRs only, and never the workflow's own documentation PRs.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+       !startsWith(github.event.pull_request.head.ref, 'docs/auto/'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -45,21 +51,25 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          # The merge commit for a merged PR, the dispatched branch otherwise.
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.ref }}
 
       - name: Resolve comparison range
         id: range
         env:
           INPUT_BASE: ${{ github.event.inputs.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TARGET: ${{ github.event.pull_request.base.ref || github.ref_name }}
         run: |
           if [ -n "$INPUT_BASE" ]; then
             BASE="$INPUT_BASE"
-          elif [ -n "$BEFORE" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            BASE="$BEFORE"
+          elif [ -n "$PR_BASE_SHA" ] && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+            BASE="$PR_BASE_SHA"
           else
             BASE="HEAD~1"
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
           git diff --stat "$BASE"...HEAD || true
 
       - name: Update documentation
@@ -69,11 +79,11 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             REPO: ${{ github.repository }}
-            BRANCH: ${{ github.ref_name }}
+            BRANCH: ${{ steps.range.outputs.target }}
             DIFF RANGE: ${{ steps.range.outputs.base }}...HEAD
 
             You maintain the developer documentation in `docs/` for this native iOS app
-            (Swift 6, SwiftUI, Core Location). Code has landed on `${{ github.ref_name }}`.
+            (Swift 6, SwiftUI, Core Location). Code has landed on `${{ steps.range.outputs.target }}`.
             Decide whether it changed anything the documentation asserts, and if so, open a
             pull request that brings the docs back in sync.
 
@@ -118,7 +128,7 @@ jobs:
             Configure git with `git config user.name "github-actions[bot]"` and
             `git config user.email "41898282+github-actions[bot]@users.noreply.github.com"`.
             Create branch `docs/auto/sync-${{ github.run_id }}`, commit only documentation files
-            with the message below, push, and open a PR against `${{ github.ref_name }}` titled
+            with the message below, push, and open a PR against `${{ steps.range.outputs.target }}` titled
             `docs: sync architecture documentation`. The body lists the triggering commits, each
             page changed and why, anything a human should confirm, and that the Docs Sync
             workflow generated it. Add the `documentation` label if it exists.

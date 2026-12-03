@@ -22,13 +22,16 @@ workflow opens a follow-up documentation pull request after code lands on `v2` o
 
 ## The docs sync workflow
 
-`.github/workflows/docs-sync.yml` runs on pushes to `v2` and `main` that touch app source or the
-Xcode project. Claude reads the diff, decides whether it is architecturally significant, and opens
-a pull request on a `docs/auto/sync-<run id>` branch against the pushed branch when it is. A
+`.github/workflows/docs-sync.yml` runs when a pull request that touches app source, the Xcode
+project, or `scripts/` is merged into `v2` or `main`. It does not run on direct pushes, because
+`anthropics/claude-code-action@v1` does not support push events. You can also run it by hand from
+the Actions tab (`workflow_dispatch`). Claude reads the merged diff, decides whether it is
+architecturally significant, and opens a pull request on a `docs/auto/sync-<run id>` branch against
+the target branch when it is. A
 cosmetic change produces no pull request. It needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret.
 
-You review and merge that pull request like any other. Its commits start with
-`docs: sync architecture documentation`, which the workflow skips so it cannot loop.
+You review and merge that pull request like any other. The workflow skips pull requests from
+`docs/auto/` branches, so merging one cannot trigger another.
 
 ---
 
