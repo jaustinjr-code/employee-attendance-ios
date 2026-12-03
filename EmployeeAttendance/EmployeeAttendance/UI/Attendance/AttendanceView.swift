@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Container for the attendance home screen: hands the view model's `uiState` and closures to the
-/// stateless content view. The view model is owned by `RootView`.
+/// stateless content view. Both view models are owned by `RootView`.
 struct AttendanceView: View {
     let viewModel: AttendanceViewModel
+    let permissionViewModel: LocationPermissionViewModel
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -11,6 +12,8 @@ struct AttendanceView: View {
         TimelineView(.everyMinute) { context in
             AttendanceContentView(
                 uiState: viewModel.uiState,
+                locationAccess: permissionViewModel.uiState.permission.accessLevel,
+                onSetupLocation: permissionViewModel.onSetupRequested,
                 onClockIn: viewModel.onClockIn,
                 onClockOut: viewModel.onClockOut
             )

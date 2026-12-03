@@ -89,6 +89,138 @@
         }
       }
     },
+    "location.access.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location On"
+          }
+        }
+      }
+    },
+    "location.access.limited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limited Location Access"
+          }
+        }
+      }
+    },
+    "location.permission.blocked.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location permission is turned off for this app, so auto clock-in can’t run. To enable it, allow location access in Settings."
+          }
+        }
+      }
+    },
+    "location.permission.dismiss": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maybe Later"
+          }
+        }
+      }
+    },
+    "location.permission.enable.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you’re near a designated work location, we can clock you in automatically. When you leave, we’ll clock you out. This helps ensure your hours are recorded accurately."
+          }
+        }
+      }
+    },
+    "location.permission.enable.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Location Services"
+          }
+        }
+      }
+    },
+    "location.permission.enable.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Auto Clock-In?"
+          }
+        }
+      }
+    },
+    "location.permission.openSettings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        }
+      }
+    },
+    "location.permission.upgrade.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto clock-in works best when the app can check your location in the background. With “While Using the App” access, we can only detect your work location while the app is open, so clock-ins may be missed or delayed. Turn on “Always” to enable it."
+          }
+        }
+      }
+    },
+    "location.permission.upgrade.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow All the Time"
+          }
+        }
+      }
+    },
+    "location.permission.upgrade.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Location All the Time?"
+          }
+        }
+      }
+    },
+    "location.setup.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Up Location"
+          }
+        }
+      }
+    },
     "main.profileButton.label": {
       "extractionState": "manual",
       "localizations": {

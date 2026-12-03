@@ -31,3 +31,4 @@ Feature guides live in `features/` and are created with the code they describe.
 | --- | --- |
 | [features/attendance-home.md](features/attendance-home.md) | change the home screen, the clock button, or the toolbar and routes |
 | [features/storage-and-proximity.md](features/storage-and-proximity.md) | add a persisted repository, feed proximity, or add startup work |
+| [features/location-permissions.md](features/location-permissions.md) | change the permission sheets, the setup chip, what persists under `location_permission`, or the purpose strings |

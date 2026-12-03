@@ -87,10 +87,20 @@ app.launch()
 | Argument | Effect | Status |
 | --- | --- | --- |
 | `-uiTesting` | builds `UITestAppContainer` over an in-memory store, with no startup tasks | Built |
-| `-uiTestingAccess <none\|whenInUse\|always>` | seeds the fake permission repository | Planned. `AppDelegate` does not read it yet, and there is no fake permission repository |
+| `-uiTestingAccess <none\|whenInUse\|always\|denied>` | sets the authorization `UITestLocationAuthorizer` starts with. Defaults to `always` when absent, so a test that is not about permission never meets a rationale dialog. `denied` ignores requests, as iOS does | Built |
 
-Fake location, region, notification, and permission seams join `UITestAppContainer` as those
-features land.
+`UITestAppContainer` reads `-uiTestingAccess` through `UITestAccess.fromLaunchArguments()` and
+passes `UITestLocationAuthorizer` and `UITestNotificationAuthorizer` (in
+`App/UITestAuthorizers.swift`) into `DefaultAppContainer`. The fake authorizer answers a request
+synchronously the way a user who taps Allow would, so no system prompt ever appears.
+`LocationPermissionUITests` is the reference for permission flows:
+
+```swift
+app.launchArguments = ["-uiTesting", "-uiTestingAccess", "denied"]
+```
+
+Fake location, region, and notification-delivery seams join `UITestAppContainer` the same way as
+those features land.
 
 Query elements by accessibility identifier (`attendance.clockButton`), never by visible text,
 because text is localized. Identifiers are defined once in `AccessibilityID.swift` in the app

@@ -84,7 +84,7 @@ flowchart TB
     PR -->|Arrived / Departed| AAC
     AAC -->|record| AR
     AAC -->|post| CN
-    PR & WLR & AR -->|persist| FS
+    PR & WLR & AR & LPR -->|persist| FS
 ```
 
 The diagram omits the settings stores, the geocoder and autocomplete seams, and the worksite and
@@ -114,26 +114,26 @@ compiled with no `project.pbxproj` edit.
 
 | Folder | Owns | Key types | Status |
 | --- | --- | --- | --- |
-| `App/` | app entry, app delegate, root navigation, UI-test graph | `EmployeeAttendanceApp`, `AppDelegate`, `RootView`, `Route`, `UITestAppContainer` | Built. `Route` has one case, `.settings` |
+| `App/` | app entry, app delegate, root navigation, UI-test graph | `EmployeeAttendanceApp`, `AppDelegate`, `RootView`, `Route`, `UITestAppContainer`, `UITestAccess`, `UITestLocationAuthorizer` and `UITestNotificationAuthorizer` (in `UITestAuthorizers.swift`) | Built. `Route` has one case, `.settings` |
 | `DI/` | hand-wired object graph | `AppContainer`, `DefaultAppContainer` | Built. `makeAppStartup()` passes no tasks until the coordinator and auto clock land |
 | `Startup/` | when app-lifetime coordination may begin, logging subsystem | `AppStartup`, `StartupTask`, `ClosureStartupTask`, `ForegroundGate`, `UIApplicationForegroundGate`, `AppLog` | Built |
 | `Storage/` | encrypted-at-rest persistence seam, ordered best-effort remote mirroring | `SecureStore` and `ProtectedFileStore` (both in `SecureStore.swift`), `SecureStoreError`, `InMemorySecureStore`, `BestEffortMirror` | Built |
 | `Attendance/` | attendance log, auto clock, notification strategies | `AttendanceEvent`, `AttendanceRepository` and `DefaultAttendanceRepository`, `AttendanceRemoteDataSource`, `AttendanceLocationID`, `AttendanceAutoClockController`, `ClockNotificationStrategy`, `ClockNotifier`, `ClockActionHandler` | Partly built: the event log, repository, and remote stub exist. `AttendanceAutoClockController`, `ClockNotificationStrategy`, `ClockNotifier`, and `ClockActionHandler` are Planned |
 | `Location/` | orchestration of the location feature | `LocationFeatureCoordinator` | Planned |
-| `Location/Permission/` | authorization model and reading grants | `LocationAccessLevel`, `LocationPermissionState`, `LocationPermissionRepository` | Planned |
+| `Location/Permission/` | authorization model, prompt state, requesting grants | `LocationAccessLevel`, `LocationPermissionState`, `LocationPermissionPrompt` and `LocationPermissionPromptState`, `LocationAuthorizer` and `CoreLocationAuthorizer`, `NotificationAuthorizer` and `UserNotificationAuthorizer`, `LocationPermissionRepository` and `DefaultLocationPermissionRepository` | Built. See [../features/location-permissions.md](../features/location-permissions.md) |
 | `Location/Tracking/` | producing fixes, power policy, background session | `LocationSample`, `LocationRequestConfig`, `LocationPowerPolicy`, `LocationTracker`, `LocationStateRepository`, `LocationTrackingController` | Planned |
 | `Location/Proximity/` | inside and outside decisions and events | `GeofenceTarget`, `ProximityState`, `ProximityEvent`, `ProximityCalculator`, `ProximityRepository`, `ProximityStateStore` and `SecureProximityStateStore`, `ProximityUpdater` | Built. Nothing feeds it yet: the producers arrive with `Location/Tracking/` and `Location/Geofence/` |
 | `Location/Geofence/` | OS region registration and delivery | `GeofenceRegistrar`, `RegionMonitor` | Planned |
 | `Location/Registration/` | worksite model, store, geocoding | `WorkLocation`, `RadiusOption`, `WorkLocationRepository` and `DefaultWorkLocationRepository`, `WorkLocationRemoteDataSource`, `AddressGeocoder`, `AddressAutocomplete` | Partly built: model, repository, and remote stub exist. `AddressGeocoder` and `AddressAutocomplete` are Planned |
 | `Settings/` | persisted user preferences | `ClockNotificationPreference`, `ClockNotificationSettingsStore`, `PrivacySettingsStore` | Planned |
 | `Units/` | distance display | `MeasurementSystem`, `DistanceFormatter` | Built. The measurement system comes from the locale until the units setting exists |
-| `UI/Attendance/` | home screen, live clock, clock button | `AttendanceView`, `AttendanceContentView`, `AttendanceViewModel`, `AttendanceUiState`, `ClockCardView`, `GreetingHeaderView`, `LiveClockView` | Partly built: the location control slot in `AttendanceContentView` is empty until F4 to F6 land |
-| `UI/Location/` | detail screen, pill, setup chip, permission dialogs | `LocationDetailView`, `LocationViewModel`, `LocationPermissionViewModel`, `LocationPermissionHost` | Planned |
+| `UI/Attendance/` | home screen, live clock, clock button | `AttendanceView`, `AttendanceContentView`, `AttendanceViewModel`, `AttendanceUiState`, `ClockCardView`, `GreetingHeaderView`, `LiveClockView` | Partly built: the location control slot in `AttendanceContentView` holds `LocationSetupChip`, driven by the access level alone. The pill and the chip-or-pill choice (F4, F6) are Planned |
+| `UI/Location/` | detail screen, pill, setup chip, permission dialogs | `LocationDetailView`, `LocationViewModel`, `LocationPermissionViewModel`, `LocationPermissionUiState`, `LocationPermissionHost`, `LocationPermissionDialogs`, `LocationPermissionDialogView`, `LocationPermissionDialogContent`, `LocationSetupChip` | Partly built: the permission flow and a minimal `LocationSetupChip` exist. `LocationDetailView`, `LocationViewModel`, and the pill are Planned |
 | `UI/Worksites/` | worksite list and registration form | `WorksitesView`, `WorksiteRegistrationView` and their view models | Planned |
 | `UI/Settings/` | clock notification and privacy settings, delete all data | `SettingsView`, `SettingsViewModel` | Partly built: `SettingsView` is a placeholder. `SettingsViewModel` and the S1 to S3 controls are Planned |
 | `UI/Theme/` | color, type, and spacing tokens | `Theme` | Built on system semantic colors and Dynamic Type styles. Brand assets are pending |
 | `AccessibilityID.swift` (folder root) | accessibility identifiers for UI tests | `AccessibilityID` | Built |
-| `Resources/` | `Localizable.xcstrings`, `PrivacyInfo.xcprivacy` | | Partly built: `Localizable.xcstrings` exists. `PrivacyInfo.xcprivacy` is Planned |
+| `Resources/` | `Localizable.xcstrings`, `PrivacyInfo.xcprivacy` | | Built. Info.plist purpose strings are build settings in `project.pbxproj`, not files here |
 
 ---
 
@@ -157,8 +157,11 @@ UI tests swap the graph. When the app launches with the `-uiTesting` argument, o
 `XCTestConfigurationFilePath` is set (hosted unit tests), `AppDelegate` builds a
 `UITestAppContainer`. It forwards every property to a `DefaultAppContainer` built over an
 `InMemorySecureStore`, so each run starts empty, nothing touches disk, and the wiring matches
-production. Its `makeAppStartup()` passes no tasks. Fake location, region, notification, and
-permission seams replace the real ones in `UITestAppContainer` as those features land. See
+production. Its `makeAppStartup()` passes no tasks. It substitutes the permission seams through
+the `DefaultAppContainer` factory parameters `makeLocationAuthorizer` and
+`makeNotificationAuthorizer`, passing `UITestLocationAuthorizer` and `UITestNotificationAuthorizer`
+so no system prompt appears. Fake location, region, and notification-delivery seams replace the
+real ones the same way as those features land. See
 [../playbooks/testing.md](../playbooks/testing.md).
 
 ---
@@ -230,6 +233,11 @@ made then is ignored or shown at a confusing moment, and starting a background a
 without a foreground origin is not allowed. `LocationFeatureCoordinator` reconciles the background
 session, so it is a `foregroundTasks` entry in `AppStartup`. `ForegroundGate` fires on the first
 `UIApplication.didBecomeActiveNotification`.
+
+Location and notification permission requests go further: they happen only when the user taps a
+button in a rationale dialog (`LocationPermissionViewModel.onPromptConfirmed`). Creating the
+repository or view model, `refresh()`, and the delegate push read authorization and never request
+it. A tap needs a visible scene, so these requests satisfy the gate rule without a `StartupTask`.
 
 The inverse also holds. Work that must observe events arriving with **no scene** (a region event
 relaunching the app) cannot wait for the gate. `RegionMonitor` must re-create its `CLMonitor` with

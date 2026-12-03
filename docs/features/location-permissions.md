@@ -1,0 +1,195 @@
+# Location Permissions
+
+The permission flow reads the app's location authorization, shows a rationale sheet before any
+system prompt, and asks the system only when the user taps that sheet's confirm button. It
+delivers parity rows P1 to P5, P7, P8, N9, and F5, with P6 built but partly divergent. Location
+tracking and the location pill are not built: nothing consumes the grant yet except the setup chip.
+
+Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
+
+---
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `Location/Permission/LocationAccessLevel.swift` | `none`, `whenInUse`, `always`, with `isGranted`, `isDegraded`, `supportsBackgroundTracking` |
+| `Location/Permission/LocationPermissionState.swift` | access level plus `isPrecise` and `requiresSettings`. `init(status:accuracy:)` is the only `CLAuthorizationStatus` mapping in the app |
+| `Location/Permission/LocationPermissionPrompt.swift` | `LocationPermissionPrompt` (`enableForeground`, `upgradeToAlways`) and the stored `LocationPermissionPromptState` (`dismissedPrompts`, `hasRequestedAlways`) |
+| `Location/Permission/LocationAuthorizer.swift` | seam over `CLLocationManager`, with `CoreLocationAuthorizer`. Its delegate pushes changes through `onChange` |
+| `Location/Permission/NotificationAuthorizer.swift` | seam over `UNUserNotificationCenter`, with `UserNotificationAuthorizer` |
+| `Location/Permission/LocationPermissionRepository.swift` | `LocationPermissionRepository` and `DefaultLocationPermissionRepository`, the single source of truth. Owns `requiresSettings(for:)` |
+| `UI/Location/LocationPermissionUiState.swift` | `computePrompt`, the dialog choice, and `LocationPermissionConfirmOutcome` |
+| `UI/Location/LocationPermissionViewModel.swift` | turns taps into repository calls. Created once in `RootView` |
+| `UI/Location/LocationPermissionHost.swift` | view modifier applied once in `RootView`. Presents the sheet, refreshes on `.active`, and is the only caller of the Settings URL |
+| `UI/Location/LocationPermissionDialogs.swift`, `LocationPermissionDialogView.swift`, `LocationPermissionDialogContent.swift` | the sheet, its stateless body, and the copy chosen for each prompt and the Settings path |
+| `UI/Location/LocationSetupChip.swift` | the chip in the home screen's location slot (F5) |
+| `App/UITestAuthorizers.swift` | `UITestAccess` and the fake authorizers used under `-uiTesting` |
+| `Resources/PrivacyInfo.xcprivacy` | privacy manifest (N9) |
+
+The repository is wired in `DI/AppContainer.swift` through the `makeLocationAuthorizer` and
+`makeNotificationAuthorizer` factory parameters, which is how `UITestAppContainer` substitutes the
+fakes. The purpose strings are build settings in `project.pbxproj`, see
+[Changing the purpose strings](#changing-the-purpose-strings).
+
+---
+
+## Which dialog shows
+
+`LocationPermissionUiState.computePrompt(permission:dismissed:)` picks the prompt. The sheet appears
+on its own whenever this returns a prompt. Showing it requests nothing.
+
+| Access | `enableForeground` dismissed | `upgradeToAlways` dismissed | Prompt |
+| --- | --- | --- | --- |
+| `none` | no | any | `enableForeground` |
+| `none` | yes | any | none |
+| `whenInUse` | any | no | `upgradeToAlways` |
+| `whenInUse` | any | yes | none |
+| `always` | any | any | none |
+
+The copy then depends on `requiresSettings(for:)`, which the view model copies into
+`requiresSettingsForForeground` and `requiresSettingsForUpgrade`. When it is true the confirm
+button reads "Open Settings" instead of "Enable Location Services" or "Allow All the Time", and
+`enableForeground` swaps its body for the blocked text.
+
+---
+
+## What a tap does
+
+Authorization is requested only from `LocationPermissionViewModel.onPromptConfirmed`, which only
+the confirm button calls. Creating the repository, `refresh()`, and the delegate push read the
+state and never request it. This is the permission form of the rule in
+[overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on).
+
+```mermaid
+sequenceDiagram
+    participant LPH as LocationPermissionHost
+    participant LPVM as LocationPermissionViewModel
+    participant LPR as DefaultLocationPermissionRepository
+    participant LA as LocationAuthorizer
+    LPH->>LPVM: onPromptConfirmed(prompt)
+    LPVM->>LPR: dismissPrompt(prompt)
+    LPVM->>LPR: requestWhenInUse() or requestAlways()
+    LPR->>LA: requestWhenInUse() or requestAlways()
+    LPR-->>LPVM: LocationPermissionRequestOutcome
+    LPVM-->>LPH: .handled or .openSettings
+    LA-->>LPR: onChange(LocationPermissionState)
+    LPR-->>LPVM: permission publisher
+```
+
+The diagram leaves out the notification request. After `requestWhenInUse()` returns `.requested`,
+the view model asks `requestNotificationAuthorization()` in a task it cancels on `deinit` (P7).
+When the outcome is `.openSettings`, `LocationPermissionHost` opens
+`UIApplication.openSettingsURLString`.
+
+Confirming also dismisses the prompt, so a denial at the system prompt does not bring the sheet
+straight back. After a confirm from `none` that grants While Using, `upgradeToAlways` is not
+dismissed, so the upgrade sheet follows.
+
+---
+
+## Dismissals and what persists
+
+"Maybe Later" calls `dismissPrompt(_:)`. The repository stores `dismissedPrompts` and
+`hasRequestedAlways` in `SecureStore` under the key `location_permission`
+(`schemaVersion`, `dismissedPrompts`, `hasRequestedAlways`). Nothing else persists.
+
+| Call | Effect on stored state |
+| --- | --- |
+| `dismissPrompt(_:)` | adds the prompt to `dismissedPrompts` |
+| `clearDismissedPrompts()` | empties `dismissedPrompts`. Called by `onSetupRequested()` when the user taps the chip, so the right prompt surfaces again |
+| `requestAlways()` | sets `hasRequestedAlways` before asking |
+| `clearAll()` | empties `dismissedPrompts` and keeps `hasRequestedAlways`, because the system will not show the Always prompt again however much app data is deleted |
+
+Denial is not stored. The repository reads it from `CLLocationManager` at launch, so a grant made in
+Settings while the app was terminated shows correctly on the next launch. A stored blob from an
+earlier development build that still carries a denial field decodes, and the field is ignored. This
+is the partial divergence on parity P6.
+
+When the stored value cannot be read, the repository runs in memory and stops writing that key, as
+every repository does ([storage-and-proximity.md](storage-and-proximity.md#adding-a-persisted-repository)).
+
+---
+
+## Asking for Always once
+
+iOS shows the Always prompt at most once per install. `requestAlways()` acts only from
+`whenInUse`. The first call sets `hasRequestedAlways` and asks. Every later call returns
+`.requiresSettings` without asking, and `requiresSettings(for: .upgradeToAlways)` turns true, so
+the upgrade sheet offers Open Settings.
+
+---
+
+## Denied, restricted, and the Settings path
+
+`.denied` and `.restricted` map to `accessLevel: .none, requiresSettings: true`. iOS ignores
+further requests in that state, so `requestWhenInUse()` returns `.requiresSettings` and the sheet
+offers Open Settings. When the user comes back, `LocationPermissionHost` sees `scenePhase` become
+`.active` and calls `onSceneBecameActive()`, which runs `refresh()` (P8). Changes made while the app
+is active arrive through the delegate push.
+
+`.restricted` (MDM or Screen Time) shows the same Open Settings copy as `.denied`, although the user
+cannot lift a restriction there. This is a known limitation, recorded as parity row P5a.
+
+---
+
+## Testing the flow
+
+Unit tests drive the repository with `FakeLocationAuthorizer`, `FakeNotificationAuthorizer`, and
+`InMemorySecureStore`, and the view model with `FakeLocationPermissionRepository`.
+
+UI tests pick the starting authorization with `-uiTestingAccess`:
+
+| Value | Starting state | A confirm tap |
+| --- | --- | --- |
+| `none` | not determined | grants While Using |
+| `whenInUse` | While Using, precise | grants Always |
+| `always` (default when absent) | Always, precise | no sheet appears |
+| `denied` | `requiresSettings` | is ignored. The sheet offers Open Settings |
+
+The argument and the container wiring are described in
+[testing.md](../playbooks/testing.md#ui-tests). The sheet is a sheet and not an `.alert` because
+XCUITest cannot see accessibility identifiers on alert buttons. Query `location.permission.confirm`,
+`location.permission.dismiss`, and `location.setupChip`. Do not tap Open Settings in a UI test: it
+leaves the app.
+
+| Test | Covers |
+| --- | --- |
+| `EmployeeAttendanceTests/Location/Permission/LocationAccessLevelTests.swift` | the access ladder, the `CLAuthorizationStatus` mapping, denied and restricted needing Settings |
+| `EmployeeAttendanceTests/Location/Permission/DefaultLocationPermissionRepositoryTests.swift` | no request on init, refresh, or push. Asking Always once across relaunch. Dismissal persistence. The `requiresSettings(for:)` rules. `clearAll()`. Old blobs. Unavailable and corrupt stores |
+| `EmployeeAttendanceTests/UI/LocationPermissionViewModelTests.swift` | `computePrompt`, the Settings path, confirm outcomes, the notification request, refresh on active, release of the view model |
+| `EmployeeAttendanceUITests/LocationPermissionUITests.swift` | chip labels per access level, Maybe Later, chip tap resurfacing the sheet, enable then upgrade, the denied path |
+
+---
+
+## Changing the purpose strings
+
+The two strings Core Location shows are `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription` and
+`INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription` in `project.pbxproj`, in both the Debug
+and Release configurations of the `EmployeeAttendance` target. Edit both. The rule and its reason
+are in [coding-guidelines.md](../coding-guidelines.md#strings-and-localization).
+
+`Resources/PrivacyInfo.xcprivacy` declares no tracking, no required-reason APIs
+(`NSPrivacyAccessedAPITypes` is empty), and one collected type: precise location, linked to the
+user, for app functionality. A change that calls a required-reason API declares it in the same
+change.
+
+---
+
+## Known issues and follow-ups
+
+These are carried to work item 3.
+
+| Severity | Issue | Fix |
+| --- | --- | --- |
+| Medium | `EmployeeAttendanceTests/Fakes/FakeLocationPermissionRepository.swift:42` copies the Settings-only rule from `DefaultLocationPermissionRepository.requiresSettings(for:)` word for word. A change to one does not reach the other | move the rule into a pure static function in `LocationPermissionPrompt.swift`, call it from both, and cover it with a parameterized test |
+| Minor | `LocationPermissionRepository.swift:123`: `requestWhenInUse()` checks `state.requiresSettings` directly instead of asking the owner of the rule | call `requiresSettings(for: .enableForeground)` |
+| Minor | Light-mode `Theme.Palette.accentText` is about 4.6:1 on the 15% bordered fill behind "Maybe Later". That figure is computed by formula, not measured | check the contrast on a rendered screen |
+| Minor | `PrivacyInfo.xcprivacy` declares precise location only | declare coarse location with the location tracking work |
+
+Carried over from work item 1:
+
+| Issue | Fix |
+| --- | --- |
+| `InMemorySecureStore` test hooks (`setUnavailable(_:forKey:)`, `setRawData(_:forKey:)`) compile into release builds | wrap them in `#if DEBUG` |
+| The tests for repositories degrading on an unavailable store live in `EmployeeAttendanceTests/Storage/ProtectedFileStoreTests.swift` | move them into each repository's test file |

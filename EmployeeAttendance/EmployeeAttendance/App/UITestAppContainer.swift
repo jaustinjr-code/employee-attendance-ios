@@ -8,15 +8,23 @@ final class UITestAppContainer: AppContainer {
     let secureStore: any SecureStore
     private let base: DefaultAppContainer
 
-    init(now: @escaping () -> Date = { Date() }) {
+    /// - Parameter access: the location authorization the run starts with. Defaults to the
+    ///   `-uiTestingAccess` launch argument (`always` when absent).
+    init(now: @escaping () -> Date = { Date() }, access: UITestAccess = .fromLaunchArguments()) {
         let store = InMemorySecureStore()
         secureStore = store
-        base = DefaultAppContainer(secureStore: store, now: now)
+        base = DefaultAppContainer(
+            secureStore: store,
+            now: now,
+            makeLocationAuthorizer: { UITestLocationAuthorizer(access: access) },
+            makeNotificationAuthorizer: { UITestNotificationAuthorizer() }
+        )
     }
 
     var attendanceRepository: any AttendanceRepository { base.attendanceRepository }
     var workLocationRepository: any WorkLocationRepository { base.workLocationRepository }
     var proximityRepository: ProximityRepository { base.proximityRepository }
+    var locationPermissionRepository: any LocationPermissionRepository { base.locationPermissionRepository }
     var foregroundGate: any ForegroundGate { base.foregroundGate }
 
     func makeAppStartup() -> AppStartup {

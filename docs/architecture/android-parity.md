@@ -26,7 +26,7 @@ and Dynamic Type text styles through `UI/Theme/`, so a brand swap touches one fo
 | F2 | Live clock that ticks once per second | `TimelineView(.periodic(from:by: 1))` in `LiveClockView` | Built |
 | F3 | Manual clock in and clock out, recorded with `ClockSource.manual` | `AttendanceRepository.recordClockIn/recordClockOut`, against the active worksite or `AttendanceLocationID.generalTimeclock` when none is active | Built |
 | F4 | Exactly one location control: setup chip when not set up, location pill when set up (`isSetUp = isGranted && activeWorkLocation != nil`) | `LocationUiState.isSetUp` | Planned |
-| F5 | Setup chip label varies by access level: Set Up Location, Limited Location Access, Location On | `LocationSetupChip` | Planned |
+| F5 | Setup chip label varies by access level: Set Up Location, Limited Location Access, Location On | `LocationSetupChip` in the home screen's location slot | Built. The chip is minimal until work item 3: it reads only the access level, is static text at `always`, and the pill and the `isSetUp` choice (F4) are not built |
 | F6 | Tapping the pill opens the location detail screen | `Route.locationDetail` | Planned |
 | F7 | App bar with profile and settings buttons. Settings opens the settings screen | `.toolbar` on `RootView`, `Route.settings` | Built. The profile button is a no-op, as on Android. `SettingsView` is a placeholder screen until S1 to S3 land |
 | F8 | A manual clock-out shows on the attendance screen, an automatic one does not | `LocationUiState.attendanceClockOutMillis` | Planned |
@@ -35,14 +35,15 @@ and Dynamic Type text styles through `UI/Theme/`, so a brand swap touches one fo
 
 | # | Requirement | iOS mechanism | Status |
 | --- | --- | --- | --- |
-| P1 | Access ladder `none`, `whenInUse`, `always`, with derived `isGranted`, `isDegraded`, `supportsBackgroundTracking` | map `CLAuthorizationStatus` to `LocationAccessLevel` | Planned |
-| P2 | Precise versus approximate (`isPrecise`) | `CLAccuracyAuthorization.fullAccuracy` | Planned |
-| P3 | Rationale dialog before the first system prompt, with Maybe Later | `LocationPermissionHost` alert, then `requestWhenInUseAuthorization()` | Planned |
-| P4 | Upgrade prompt from While Using to Always | `requestAlwaysAuthorization()` once. After that, Settings only | Planned |
-| P5 | Permanent denial swaps the dialog to an Open Settings path | `.denied` or `.restricted` sets `requiresSettingsForForeground` | Planned |
-| P6 | Dismissed prompts and permanent-denial flag survive relaunch | persisted through `SecureStore` (Android uses `SavedStateHandle`) | Planned |
-| P7 | Notification permission requested with the first location request | `UNUserNotificationCenter.requestAuthorization` in the same flow | Planned |
-| P8 | Permission state refreshes when the app returns from Settings | `locationManagerDidChangeAuthorization` (push) plus refresh on `scenePhase == .active` | Diverges: iOS pushes changes, Android polls |
+| P1 | Access ladder `none`, `whenInUse`, `always`, with derived `isGranted`, `isDegraded`, `supportsBackgroundTracking` | `LocationAccessLevel`. `LocationPermissionState.init(status:accuracy:)` is the only place that maps `CLAuthorizationStatus` | Built |
+| P2 | Precise versus approximate (`isPrecise`) | `LocationPermissionState.isPrecise`, from `CLAccuracyAuthorization.fullAccuracy` | Built |
+| P3 | Rationale dialog before the first system prompt, with Maybe Later | `LocationPermissionHost` presents a sheet with `interactiveDismissDisabled`, not an `.alert` ([why](../features/location-permissions.md#testing-the-flow)). Its confirm button calls `requestWhenInUseAuthorization()` | Built |
+| P4 | Upgrade prompt from While Using to Always | `requestAlwaysAuthorization()` once, recorded as `hasRequestedAlways`. After that, Settings only | Built |
+| P5 | Permanent denial swaps the dialog to an Open Settings path | `.denied` or `.restricted` sets `LocationPermissionState.requiresSettings`. `LocationPermissionRepository.requiresSettings(for:)` owns the rule | Built |
+| P5a | (iOS only) Access blocked by a device policy | `.restricted` (MDM or Screen Time) shows the same Open Settings copy as `.denied` | Diverges (known limitation): the user cannot change a restriction in Settings, so the copy sends them somewhere that does not help |
+| P6 | Dismissed prompts and permanent-denial flag survive relaunch | dismissed prompts and `hasRequestedAlways` persisted through `SecureStore` under `location_permission` (Android uses `SavedStateHandle`) | Built. Partly Diverges: iOS does not persist a denial flag. It reads denial live from `CLLocationManager` at launch |
+| P7 | Notification permission requested with the first location request | `UNUserNotificationCenter.requestAuthorization` through `NotificationAuthorizer`, after a successful `requestWhenInUse()` | Built |
+| P8 | Permission state refreshes when the app returns from Settings | `locationManagerDidChangeAuthorization` (push) plus refresh on `scenePhase == .active` | Built. Diverges: iOS pushes changes, Android polls |
 
 ### Location tracking
 
@@ -115,9 +116,9 @@ and Dynamic Type text styles through `UI/Theme/`, so a brand swap touches one fo
 | N4 | No crash when location services, region monitoring, or notifications are unavailable | section 5 of the overview | Planned |
 | N5 | Data-race safety | Swift 6 language mode, main-actor default isolation | Built (project setting) |
 | N6 | Accessibility: VoiceOver labels on every control, Dynamic Type, 44 by 44 pt targets, contrast in light and dark, state not conveyed by color alone. WCAG 2.2 AA | [coding guidelines](../coding-guidelines.md#accessibility) | Planned |
-| N7 | Every user-visible string localizable | `Resources/Localizable.xcstrings` | Built for the screens that exist (attendance home, settings placeholder). Each new screen adds its keys |
+| N7 | Every user-visible string localizable | `Resources/Localizable.xcstrings`. Info.plist purpose strings live in `INFOPLIST_KEY_*` build settings instead, see [coding guidelines](../coding-guidelines.md#strings-and-localization) | Built for the screens that exist (attendance home, location permission dialogs and setup chip, settings placeholder). Each new screen adds its keys |
 | N8 | Light and dark appearance for every screen, with a `#Preview` for each | [coding guidelines](../coding-guidelines.md#views-and-previews) | Built for the screens that exist (attendance home and its components, settings placeholder). Each new screen adds its previews |
-| N9 | Privacy: purpose strings for location, a privacy manifest declaring required-reason APIs and collected data, no tracking | `INFOPLIST_KEY_NS*UsageDescription`, `PrivacyInfo.xcprivacy` | Planned |
+| N9 | Privacy: purpose strings for location, a privacy manifest declaring required-reason APIs and collected data, no tracking | `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription` and `INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription` in `project.pbxproj`. `Resources/PrivacyInfo.xcprivacy`: tracking false, no required-reason APIs, precise location collected, linked, for app functionality | Built. Declaring coarse location is carried to the location tracking work item |
 | N10 | No logging of coordinates or addresses at default level | `Logger` with `privacy: .private` | Planned |
 | N11 | No leaks across view and task lifetimes | Instruments Leaks, `[weak self]` in long-lived closures, tasks cancelled on teardown | Planned |
 | N12 | Automated gate: build with warnings as errors, unit tests, UI tests | [playbooks/testing.md](../playbooks/testing.md), `.github/workflows/ios-tests.yml` | Built (workflow) |
