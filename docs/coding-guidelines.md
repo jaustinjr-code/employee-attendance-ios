@@ -84,7 +84,8 @@ The floor is WCAG 2.2 AA plus Apple's Human Interface Guidelines.
 
 ## Privacy and logging
 
-- Log with `os.Logger`, one `Logger(subsystem:category:)` per type.
+- Log with `os.Logger`, one per type, created with `AppLog.logger("<Category>")` so every logger
+  shares the `AppLog.subsystem` subsystem. Reason: one subsystem filters the app's whole log stream.
 - Coordinates, addresses, and worksite names are interpolated with `privacy: .private`.
 - Sensitive data is stored only through `SecureStore`. Never `UserDefaults`.
 - Every required-reason API you call is declared in `PrivacyInfo.xcprivacy` in the same change.

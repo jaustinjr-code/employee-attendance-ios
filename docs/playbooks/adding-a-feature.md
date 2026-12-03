@@ -27,8 +27,11 @@ behavior and the iOS structure, not the Kotlin shape.
    the file system gets a protocol in the same file as its default implementation
    (`LocationTracker.swift` holds `protocol LocationTracker` and `CoreLocationTracker`).
 3. **Repository.** `@MainActor final class` with a private `CurrentValueSubject` and a public
-   `AnyPublisher` plus `current`. Persist through `SecureStore`. No `await` between reading and
-   writing state.
+   `AnyPublisher` plus a synchronous `currentX` read named after it (`activeWorkLocation` and
+   `currentActiveWorkLocation`). Persist through `SecureStore`, and when `load` throws
+   `SecureStoreError.unavailable`, run in memory and do not write that key. No `await` between
+   reading and writing state. Mirror to a remote data source through `BestEffortMirror`, as
+   `DefaultWorkLocationRepository` does.
 4. **Wire it.** Add the property to the `AppContainer` protocol, implement it as a `lazy var` in
    `DefaultAppContainer`, add it to `UITestAppContainer`, and pass it into the consuming view
    model's `make(_:)` factory.

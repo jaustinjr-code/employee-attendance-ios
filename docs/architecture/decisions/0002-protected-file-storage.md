@@ -34,3 +34,18 @@ A `SecureStore` protocol saves and loads `Codable` values by key. The default
 - `UserDefaults`: stored as a plain plist and included in backups.
 - SwiftData or Core Data: adds a persistence framework for a few small documents, and the app
   template's SwiftData code was never used.
+
+## Amendment (2026-12-02): consequences of unreadable entries
+
+These consequences were found while building `ProtectedFileStore`. The decision is unchanged.
+
+- A file that exists but cannot be read (for example, protected data is unavailable before the
+  first unlock after boot) makes `SecureStore.load` throw `SecureStoreError.unavailable`. Only
+  file-not-found is cached as absent, so a later read can succeed once the data is readable. A
+  repository that sees `unavailable` at construction seeds empty state, keeps working in memory,
+  and refuses to write that key, because a write would replace real data with the empty state.
+  `DefaultWorkLocationRepository`, `DefaultAttendanceRepository`, and `SecureProximityStateStore`
+  all follow this rule.
+- A repository seeded during a locked relaunch stays on its in-memory state for the life of the
+  process. Re-seeding on `UIApplication.protectedDataDidBecomeAvailableNotification` is a known
+  follow-up, owned by the region-monitoring work item (parity G5).

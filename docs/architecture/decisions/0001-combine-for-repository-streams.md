@@ -31,3 +31,12 @@ subscription. Views never import Combine.
 - Observation only (`@Observable` repositories): no event semantics, and `withObservationTracking`
   fires once per registration, which makes reconcile loops awkward below iOS 26.
 - `AsyncAlgorithms`: a third-party package. See [0004](0004-no-third-party-dependencies.md).
+
+## Amendment (2026-12-02): naming the synchronous read
+
+The decision above says "a synchronous `current` value". The code names that read after its
+publisher with a `current` prefix, because one repository can expose more than one state stream
+and a single `current` would be ambiguous: `ProximityRepository.currentProximity`,
+`WorkLocationRepository.currentWorkLocations` and `currentActiveWorkLocation`, and
+`AttendanceRepository.currentAttendance`. New repositories follow the `currentX` form. The decision
+itself is unchanged.

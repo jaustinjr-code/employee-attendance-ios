@@ -1,0 +1,46 @@
+import SwiftUI
+
+/// Design tokens. Every color, font, and spacing value used by a view comes from here, so the brand
+/// swap (assets are pending) touches this folder only. Until then: system semantic colors and
+/// Dynamic Type text styles, which adapt to light and dark appearance and to the user's text size.
+enum Theme {
+    enum Spacing {
+        static let small: CGFloat = 8
+        static let medium: CGFloat = 16
+        static let large: CGFloat = 20
+    }
+
+    enum Radius {
+        static let card: CGFloat = 16
+    }
+
+    enum Size {
+        /// Minimum tap target, per the Human Interface Guidelines.
+        static let minTapTarget: CGFloat = 44
+    }
+
+    enum Palette {
+        static let background = Color(.systemGroupedBackground)
+        static let card = Color(.secondarySystemGroupedBackground)
+        static let primaryText = Color.primary
+        /// Secondary text at >= 4.5:1 on the grouped background and the card, in both appearances
+        /// (the system `.secondary` is about 3.3:1 in light mode).
+        static let secondaryText = Color(UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.682, green: 0.682, blue: 0.698, alpha: 1)
+                : UIColor(red: 0.333, green: 0.333, blue: 0.353, alpha: 1)
+        })
+        /// Defined in the asset catalog (`AccentColor`), >= 4.5:1 against `onAccent` in both appearances.
+        static let accent = Color.accentColor
+        static let onAccent = Color.white
+    }
+
+    enum Typography {
+        static let date = Font.subheadline
+        static let greeting = Font.largeTitle.bold()
+        static let cardCaption = Font.subheadline
+        static let clock = Font.system(.largeTitle, design: .rounded).bold().monospacedDigit()
+        static let status = Font.body
+        static let button = Font.headline
+    }
+}

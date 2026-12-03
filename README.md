@@ -74,6 +74,7 @@ Minimum iOS version: 17.0. There are no third-party dependencies
 | [docs/architecture/overview.md](docs/architecture/overview.md) | layers, threading, invariants |
 | [docs/architecture/android-parity.md](docs/architecture/android-parity.md) | requirements and build status |
 | [docs/playbooks/](docs/playbooks/) | testing, adding a feature, change impact, docs workflow |
+| [docs/features/](docs/features/) | guides to built features: the attendance home screen, and the storage, proximity, and startup foundations |
 
 CI: `.github/workflows/ios-tests.yml` (validation gate), `.github/workflows/code-review.yml`
 (Claude review on pull requests), `.github/workflows/docs-sync.yml` (documentation follow-up).
