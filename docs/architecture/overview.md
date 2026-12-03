@@ -6,7 +6,8 @@ attendance (clock in, clock out) manually or automatically on arrival and depart
 
 This document is the **target architecture**. Each component in the package map carries a status.
 `Planned` means the design is agreed and the code does not exist yet. When a component lands, the
-implementing change flips it to `Built` in the same pull request. The parity matrix in
+implementing change flips it to `Built` in the same pull request. `Partly built` names the types
+in the folder that are still `Planned`. The parity matrix in
 [android-parity.md](android-parity.md) tracks the same status per feature and requirement.
 
 ---
@@ -113,25 +114,26 @@ compiled with no `project.pbxproj` edit.
 
 | Folder | Owns | Key types | Status |
 | --- | --- | --- | --- |
-| `App/` | app entry, app delegate, root navigation | `EmployeeAttendanceApp`, `AppDelegate`, `RootView`, `Route` | Planned (template code lives in `Core/` and `Features/` today) |
-| `DI/` | hand-wired object graph | `AppContainer`, `DefaultAppContainer` | Planned |
-| `Startup/` | when app-lifetime coordination may begin | `AppStartup`, `StartupTask`, `ForegroundGate` | Planned |
-| `Storage/` | encrypted-at-rest persistence seam | `SecureStore`, `ProtectedFileStore`, `InMemorySecureStore` | Planned |
-| `Attendance/` | attendance log, auto clock, notification strategies | `AttendanceEvent`, `AttendanceRepository`, `AttendanceAutoClockController`, `ClockNotificationStrategy`, `ClockNotifier`, `ClockActionHandler` | Planned |
+| `App/` | app entry, app delegate, root navigation, UI-test graph | `EmployeeAttendanceApp`, `AppDelegate`, `RootView`, `Route`, `UITestAppContainer` | Built. `Route` has one case, `.settings` |
+| `DI/` | hand-wired object graph | `AppContainer`, `DefaultAppContainer` | Built. `makeAppStartup()` passes no tasks until the coordinator and auto clock land |
+| `Startup/` | when app-lifetime coordination may begin, logging subsystem | `AppStartup`, `StartupTask`, `ClosureStartupTask`, `ForegroundGate`, `UIApplicationForegroundGate`, `AppLog` | Built |
+| `Storage/` | encrypted-at-rest persistence seam, ordered best-effort remote mirroring | `SecureStore` and `ProtectedFileStore` (both in `SecureStore.swift`), `SecureStoreError`, `InMemorySecureStore`, `BestEffortMirror` | Built |
+| `Attendance/` | attendance log, auto clock, notification strategies | `AttendanceEvent`, `AttendanceRepository` and `DefaultAttendanceRepository`, `AttendanceRemoteDataSource`, `AttendanceLocationID`, `AttendanceAutoClockController`, `ClockNotificationStrategy`, `ClockNotifier`, `ClockActionHandler` | Partly built: the event log, repository, and remote stub exist. `AttendanceAutoClockController`, `ClockNotificationStrategy`, `ClockNotifier`, and `ClockActionHandler` are Planned |
 | `Location/` | orchestration of the location feature | `LocationFeatureCoordinator` | Planned |
 | `Location/Permission/` | authorization model and reading grants | `LocationAccessLevel`, `LocationPermissionState`, `LocationPermissionRepository` | Planned |
 | `Location/Tracking/` | producing fixes, power policy, background session | `LocationSample`, `LocationRequestConfig`, `LocationPowerPolicy`, `LocationTracker`, `LocationStateRepository`, `LocationTrackingController` | Planned |
-| `Location/Proximity/` | inside and outside decisions and events | `GeofenceTarget`, `ProximityState`, `ProximityEvent`, `ProximityCalculator`, `ProximityRepository`, `ProximityStateStore` | Planned |
+| `Location/Proximity/` | inside and outside decisions and events | `GeofenceTarget`, `ProximityState`, `ProximityEvent`, `ProximityCalculator`, `ProximityRepository`, `ProximityStateStore` and `SecureProximityStateStore`, `ProximityUpdater` | Built. Nothing feeds it yet: the producers arrive with `Location/Tracking/` and `Location/Geofence/` |
 | `Location/Geofence/` | OS region registration and delivery | `GeofenceRegistrar`, `RegionMonitor` | Planned |
-| `Location/Registration/` | worksite model, store, geocoding | `WorkLocation`, `RadiusOption`, `WorkLocationRepository`, `AddressGeocoder`, `AddressAutocomplete` | Planned |
+| `Location/Registration/` | worksite model, store, geocoding | `WorkLocation`, `RadiusOption`, `WorkLocationRepository` and `DefaultWorkLocationRepository`, `WorkLocationRemoteDataSource`, `AddressGeocoder`, `AddressAutocomplete` | Partly built: model, repository, and remote stub exist. `AddressGeocoder` and `AddressAutocomplete` are Planned |
 | `Settings/` | persisted user preferences | `ClockNotificationPreference`, `ClockNotificationSettingsStore`, `PrivacySettingsStore` | Planned |
-| `Units/` | distance display | `MeasurementSystem`, `DistanceFormatter` | Planned |
-| `UI/Attendance/` | home screen, live clock, clock button | `AttendanceView`, `AttendanceViewModel` | Planned |
+| `Units/` | distance display | `MeasurementSystem`, `DistanceFormatter` | Built. The measurement system comes from the locale until the units setting exists |
+| `UI/Attendance/` | home screen, live clock, clock button | `AttendanceView`, `AttendanceContentView`, `AttendanceViewModel`, `AttendanceUiState`, `ClockCardView`, `GreetingHeaderView`, `LiveClockView` | Partly built: the location control slot in `AttendanceContentView` is empty until F4 to F6 land |
 | `UI/Location/` | detail screen, pill, setup chip, permission dialogs | `LocationDetailView`, `LocationViewModel`, `LocationPermissionViewModel`, `LocationPermissionHost` | Planned |
 | `UI/Worksites/` | worksite list and registration form | `WorksitesView`, `WorksiteRegistrationView` and their view models | Planned |
-| `UI/Settings/` | clock notification and privacy settings, delete all data | `SettingsView`, `SettingsViewModel` | Planned |
-| `UI/Theme/` | color, type, and spacing tokens | `Theme` | Planned, waiting on brand assets |
-| `Resources/` | `Localizable.xcstrings`, `PrivacyInfo.xcprivacy` | | Planned |
+| `UI/Settings/` | clock notification and privacy settings, delete all data | `SettingsView`, `SettingsViewModel` | Partly built: `SettingsView` is a placeholder. `SettingsViewModel` and the S1 to S3 controls are Planned |
+| `UI/Theme/` | color, type, and spacing tokens | `Theme` | Built on system semantic colors and Dynamic Type styles. Brand assets are pending |
+| `AccessibilityID.swift` (folder root) | accessibility identifiers for UI tests | `AccessibilityID` | Built |
+| `Resources/` | `Localizable.xcstrings`, `PrivacyInfo.xcprivacy` | | Partly built: `Localizable.xcstrings` exists. `PrivacyInfo.xcprivacy` is Planned |
 
 ---
 
@@ -148,12 +150,16 @@ it into `RootView`, which builds view models.
 | View | never. A view receives a UI-state struct and closures, or an `@Observable` view model passed in by its parent |
 
 **Adding a dependency means editing four places:** the `AppContainer` protocol, the
-`DefaultAppContainer` implementation, the `UITestAppContainer` fake graph, and the consuming view
+`DefaultAppContainer` implementation, the forwarding property in `UITestAppContainer`, and the consuming view
 model's `make` factory.
 
-UI tests swap the graph. When the app launches with the `-uiTesting` argument, `AppDelegate` builds
-a `UITestAppContainer` with fake location, region, and notification seams so XCUITest runs are
-deterministic. See [../playbooks/testing.md](../playbooks/testing.md).
+UI tests swap the graph. When the app launches with the `-uiTesting` argument, or when
+`XCTestConfigurationFilePath` is set (hosted unit tests), `AppDelegate` builds a
+`UITestAppContainer`. It forwards every property to a `DefaultAppContainer` built over an
+`InMemorySecureStore`, so each run starts empty, nothing touches disk, and the wiring matches
+production. Its `makeAppStartup()` passes no tasks. Fake location, region, notification, and
+permission seams replace the real ones in `UITestAppContainer` as those features land. See
+[../playbooks/testing.md](../playbooks/testing.md).
 
 ---
 
@@ -204,7 +210,7 @@ Repositories expose state and events through Combine, which ships with the OS an
 
 | Android | iOS | Used for |
 | --- | --- | --- |
-| `StateFlow<T>` | `CurrentValueSubject<T, Never>` exposed as `AnyPublisher` plus a `var current: T` | current truth (`proximity`, `activeWorkLocation`, `permission`) |
+| `StateFlow<T>` | `CurrentValueSubject<T, Never>` exposed as `AnyPublisher` plus a synchronous `currentX` read named after the publisher (`proximity` and `currentProximity`, `activeWorkLocation` and `currentActiveWorkLocation`) | current truth (`proximity`, `workLocations`, `activeWorkLocation`, `attendance`) |
 | `SharedFlow<T>` (replay 0) | `PassthroughSubject<T, Never>` exposed as `AnyPublisher` | transitions (`ProximityEvent`) |
 | `collectLatest` | `.values` with `for await` inside a task that is cancelled and restarted on change | reconcile loops |
 | `stateIn(WhileSubscribed)` | `@Observable` view model properties assigned from a subscription | UI state |

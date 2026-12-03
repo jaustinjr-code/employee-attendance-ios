@@ -43,7 +43,7 @@ A green unit run alone does not validate a change that touches UI or Core Locati
 | Domain model, validation, pure policy (`ProximityCalculator`, `LocationPowerPolicy`, prompt policy) | Swift Testing `@Test` | `EmployeeAttendanceTests` |
 | Repository | Swift Testing with `InMemorySecureStore` and fake seams | `EmployeeAttendanceTests` |
 | View model | Swift Testing, `@MainActor` suite, fake repositories | `EmployeeAttendanceTests` |
-| `ProtectedFileStore` persistence and file protection attributes | Swift Testing against a temporary directory | `EmployeeAttendanceTests` |
+| `ProtectedFileStore` persistence and file protection attributes | Swift Testing against a temporary directory. `onDiskFileHasTheProtectionClass` runs only on a device and shows as skipped on the simulator, which does not report a protection class. The simulator-safe guard is the `writeOptions` and `directoryAttributes` constant tests | `EmployeeAttendanceTests` |
 | A screen's behavior (what shows, what a tap does, navigation) | XCUITest with `-uiTesting` | `EmployeeAttendanceUITests` |
 | A screen's appearance | screenshot test, **tool not chosen yet** (see open decision below) | |
 | Live content (the ticking clock) | behavior only, never a screenshot | `EmployeeAttendanceUITests` |
@@ -74,21 +74,23 @@ authorization. Put those behind a seam and fake them.
 
 ## UI tests
 
-This is the contract for UI tests. It is `Planned`: the first change that adds `AppDelegate`
-creates `UITestAppContainer` and `AccessibilityID.swift`, and then removes this sentence.
-
-The app reads two launch arguments in `AppDelegate`:
-
-| Argument | Effect |
-| --- | --- |
-| `-uiTesting` | builds `UITestAppContainer` with fake location, region, notification, and permission seams, and an in-memory store |
-| `-uiTestingAccess <none\|whenInUse\|always>` | seeds the fake permission repository |
+UI tests launch the app with `-uiTesting`. `AppDelegate` then builds `UITestAppContainer`, which
+wires the production graph over an `InMemorySecureStore`, so every launch starts with no worksites
+and no attendance. `AttendanceHomeUITests` is the reference suite.
 
 ```swift
 let app = XCUIApplication()
-app.launchArguments = ["-uiTesting", "-uiTestingAccess", "always"]
+app.launchArguments = ["-uiTesting"]
 app.launch()
 ```
+
+| Argument | Effect | Status |
+| --- | --- | --- |
+| `-uiTesting` | builds `UITestAppContainer` over an in-memory store, with no startup tasks | Built |
+| `-uiTestingAccess <none\|whenInUse\|always>` | seeds the fake permission repository | Planned. `AppDelegate` does not read it yet, and there is no fake permission repository |
+
+Fake location, region, notification, and permission seams join `UITestAppContainer` as those
+features land.
 
 Query elements by accessibility identifier (`attendance.clockButton`), never by visible text,
 because text is localized. Identifiers are defined once in `AccessibilityID.swift` in the app

@@ -25,4 +25,9 @@ Documentation for building and maintaining the iOS app. Open the row that answer
 
 ## Feature guides
 
-Feature guides live in `features/` and are created with the code they describe. None exist yet.
+Feature guides live in `features/` and are created with the code they describe.
+
+| Guide | Open it when you |
+| --- | --- |
+| [features/attendance-home.md](features/attendance-home.md) | change the home screen, the clock button, or the toolbar and routes |
+| [features/storage-and-proximity.md](features/storage-and-proximity.md) | add a persisted repository, feed proximity, or add startup work |
