@@ -16,11 +16,13 @@ struct RootView: View {
         private let container: AppContainer
         init(container: AppContainer) { self.container = container }
         lazy var attendance = AttendanceViewModel.make(container)
+        /// One instance shared by every destination (overview section 5).
+        lazy var locationPermission = LocationPermissionViewModel.make(container)
     }
 
     var body: some View {
         NavigationStack(path: $path) {
-            AttendanceView(viewModel: viewModels.attendance)
+            AttendanceView(viewModel: viewModels.attendance, permissionViewModel: viewModels.locationPermission)
                 .navigationTitle(Text(LocalizedStringResource("attendance.title")))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -50,5 +52,6 @@ struct RootView: View {
                     }
                 }
         }
+        .locationPermissionHost(viewModel: viewModels.locationPermission)
     }
 }

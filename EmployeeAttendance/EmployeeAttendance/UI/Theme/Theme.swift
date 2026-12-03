@@ -33,6 +33,15 @@ enum Theme {
         /// Defined in the asset catalog (`AccentColor`), >= 4.5:1 against `onAccent` in both appearances.
         static let accent = Color.accentColor
         static let onAccent = Color.white
+        /// Accent-colored TEXT on the grouped background or a bordered/tinted fill. The raw accent is
+        /// about 3.0:1 in dark mode, so text uses this instead. Light (11, 87, 208): 5.7:1 on the
+        /// grouped background, 4.6:1 on a 15% accent fill, 6.4:1 on white. Dark (100, 170, 255): 7.1:1
+        /// on #1C1C1E, 5.4:1 on a 15% accent fill.
+        static let accentText = Color(UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 100 / 255, green: 170 / 255, blue: 1, alpha: 1)
+                : UIColor(red: 11 / 255, green: 87 / 255, blue: 208 / 255, alpha: 1)
+        })
     }
 
     enum Typography {
@@ -42,5 +51,9 @@ enum Theme {
         static let clock = Font.system(.largeTitle, design: .rounded).bold().monospacedDigit()
         static let status = Font.body
         static let button = Font.headline
+        static let chip = Font.subheadline.weight(.medium)
+        static let dialogTitle = Font.title2.bold()
+        static let dialogBody = Font.body
+        static let dialogIcon = Font.largeTitle
     }
 }

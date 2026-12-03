@@ -66,6 +66,12 @@ These are the rules a change is reviewed against. Each rule states its reason. R
   Keys are `feature.element.purpose` (`attendance.clockButton.clockIn`).
 - Reference strings with `LocalizedStringResource` or `String(localized:)`. A bare string literal
   in a `Text` is a review finding unless it is a preview fixture.
+- Info.plist purpose strings (`NSLocation*UsageDescription`) are `INFOPLIST_KEY_*` build settings
+  in `project.pbxproj`, set in both the Debug and Release configurations of the app target. They
+  are not in `Localizable.xcstrings`. Reason: the target generates its Info.plist
+  (`GENERATE_INFOPLIST_FILE = YES`), and with one language a separate catalog adds a file with
+  nothing to translate. When a second language is added, extract them into an
+  `InfoPlist.xcstrings` catalog in the same change.
 
 ---
 

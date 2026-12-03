@@ -11,6 +11,7 @@ protocol AppContainer: AnyObject {
     var attendanceRepository: any AttendanceRepository { get }
     var workLocationRepository: any WorkLocationRepository { get }
     var proximityRepository: ProximityRepository { get }
+    var locationPermissionRepository: any LocationPermissionRepository { get }
     var foregroundGate: any ForegroundGate { get }
 
     /// Builds the startup policy for this graph. The `AppDelegate` calls `run()` on the result and
@@ -21,16 +22,25 @@ protocol AppContainer: AnyObject {
 /// The real graph, wiring platform-backed implementations.
 final class DefaultAppContainer: AppContainer {
     private let now: () -> Date
+    private let makeLocationAuthorizer: () -> any LocationAuthorizer
+    private let makeNotificationAuthorizer: () -> any NotificationAuthorizer
 
     /// - Parameters:
     ///   - secureStore: persistence for every repository. Defaults to `ProtectedFileStore`.
     ///   - now: the clock for timestamps recorded by repositories.
+    ///   - makeLocationAuthorizer: builds the location authorization seam, on first use. Defaults to
+    ///     Core Location. `UITestAppContainer` passes a fake so UI tests never show a system prompt.
+    ///   - makeNotificationAuthorizer: builds the notification authorization seam, on first use.
     init(
         secureStore: any SecureStore = ProtectedFileStore(),
-        now: @escaping () -> Date = { Date() }
+        now: @escaping () -> Date = { Date() },
+        makeLocationAuthorizer: @escaping () -> any LocationAuthorizer = { CoreLocationAuthorizer() },
+        makeNotificationAuthorizer: @escaping () -> any NotificationAuthorizer = { UserNotificationAuthorizer() }
     ) {
         self.secureStore = secureStore
         self.now = now
+        self.makeLocationAuthorizer = makeLocationAuthorizer
+        self.makeNotificationAuthorizer = makeNotificationAuthorizer
     }
 
     let secureStore: any SecureStore
@@ -46,6 +56,12 @@ final class DefaultAppContainer: AppContainer {
 
     lazy var proximityRepository: ProximityRepository = ProximityRepository(
         store: SecureProximityStateStore(store: secureStore)
+    )
+
+    lazy var locationPermissionRepository: any LocationPermissionRepository = DefaultLocationPermissionRepository(
+        authorizer: makeLocationAuthorizer(),
+        notifications: makeNotificationAuthorizer(),
+        store: secureStore
     )
 
     lazy var foregroundGate: any ForegroundGate = UIApplicationForegroundGate()

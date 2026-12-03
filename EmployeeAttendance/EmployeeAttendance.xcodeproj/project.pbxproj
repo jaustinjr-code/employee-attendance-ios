@@ -400,6 +400,8 @@
 				DEVELOPMENT_TEAM = V24WYDFG68;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "EmployeeAttendance uses your location in the background to clock you in when you arrive at your worksite and out when you leave.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "EmployeeAttendance uses your location while the app is open to show how close you are to your worksite and to clock you in when you arrive.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -432,6 +434,8 @@
 				DEVELOPMENT_TEAM = V24WYDFG68;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "EmployeeAttendance uses your location in the background to clock you in when you arrive at your worksite and out when you leave.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "EmployeeAttendance uses your location while the app is open to show how close you are to your worksite and to clock you in when you arrive.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

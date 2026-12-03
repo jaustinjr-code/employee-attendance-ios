@@ -2,8 +2,9 @@
 
 The attendance home screen is the root of `RootView`'s `NavigationStack`. It shows today's date, a
 greeting, a clock that ticks every second, the current clock status, and one button that clocks
-the user in or out manually. It delivers parity rows F1, F2, F3, and F7. The location control
-(F4 to F6) is not built yet.
+the user in or out manually. It delivers parity rows F1, F2, F3, and F7. The location slot holds
+a minimal setup chip (F5), described in [location-permissions.md](location-permissions.md). The
+pill and the choice between chip and pill (F4, F6) are not built yet.
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
@@ -13,10 +14,10 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
 | File | Role |
 | --- | --- |
-| `App/RootView.swift` | creates `AttendanceViewModel` once, owns the toolbar (profile and settings buttons) and `navigationDestination(for: Route.self)` |
+| `App/RootView.swift` | creates `AttendanceViewModel` and `LocationPermissionViewModel` once, owns the toolbar (profile and settings buttons), `navigationDestination(for: Route.self)`, and the `locationPermissionHost(viewModel:)` modifier |
 | `App/Route.swift` | `Route.settings`, the only destination so far |
-| `UI/Attendance/AttendanceView.swift` | container: passes `uiState` and closures down, refreshes the date every minute and when the scene becomes active |
-| `UI/Attendance/AttendanceContentView.swift` | stateless screen layout, plus the empty slot reserved for the location control |
+| `UI/Attendance/AttendanceView.swift` | container: passes `uiState`, the access level from `LocationPermissionViewModel`, and closures down, refreshes the date every minute and when the scene becomes active |
+| `UI/Attendance/AttendanceContentView.swift` | stateless screen layout, plus `locationControlSlot`, which holds `LocationSetupChip` |
 | `UI/Attendance/AttendanceViewModel.swift` | derives `AttendanceUiState` from `AttendanceRepository` and `WorkLocationRepository`, records manual clock events |
 | `UI/Attendance/AttendanceUiState.swift` | raw fields plus the display rules (`isClockedIn`, `attendanceClockIn`, `attendanceClockOut`, `status`) |
 | `UI/Attendance/AttendanceUiState+Preview.swift` | `#Preview` fixtures, `DEBUG` only |
@@ -74,8 +75,11 @@ yet. They arrive with the auto clock controller (parity A3).
   `attendance.<element>.<purpose>` and reference it with `LocalizedStringResource`.
 - **Adding an interactive element:** add its identifier to `AccessibilityID.Attendance` and copy the
   same literal into the `ID` enum in `EmployeeAttendanceUITests/AttendanceHomeUITests.swift`.
-- **Adding the location control:** fill `locationControlSlot` in `AttendanceContentView`. Keep it
-  to one control, either the setup chip or the pill (parity F4).
+- **Adding the location pill:** `locationControlSlot` in `AttendanceContentView` holds
+  `LocationSetupChip`, driven by `locationAccess` alone. Keep the slot to one control, either the
+  setup chip or the pill, chosen by `isSetUp` (parity F4). The chip is a button that calls
+  `onSetupLocation` (`LocationPermissionViewModel.onSetupRequested`) below `always`, and static text
+  at `always`.
 - **Adding a destination:** add a `Route` case and its branch in `RootView`.
 
 The greeting text is a fixed string (`attendance.greeting.title`). The date name comes from

@@ -55,7 +55,15 @@ behavior and the iOS structure, not the Kotlin shape.
 
 The app target generates its Info.plist (`GENERATE_INFOPLIST_FILE = YES`). Simple string keys go
 in the target's build settings as `INFOPLIST_KEY_<Key>`, for example
-`INFOPLIST_KEY_NSLocationWhenInUseUsageDescription`.
+`INFOPLIST_KEY_NSLocationWhenInUseUsageDescription`. Set the key in both the Debug and the Release
+configuration of the `EmployeeAttendance` target. A key set in Debug only passes every local run and
+is missing from the shipped build.
+
+Purpose strings (`NS*UsageDescription`) follow the same rule and stay out of
+`Localizable.xcstrings`. While the app has one language there is no `InfoPlist.xcstrings`. When a
+second language is added, localize them by extracting an `InfoPlist.xcstrings` catalog in that
+change. The reasoning is in
+[coding-guidelines.md](../coding-guidelines.md#strings-and-localization).
 
 Array keys such as `UIBackgroundModes` need a real file. Create
 `EmployeeAttendance/EmployeeAttendance/Info.plist` with only the extra keys, set
@@ -73,7 +81,8 @@ exception the build fails with "Multiple commands produce Info.plist".
 | Pass `AppContainer` into a view | add a field to the `UiState` struct |
 | Compare `CLAuthorizationStatus` at a call site | use `LocationAccessLevel`'s derived booleans |
 | Build a view model per destination when it is meant to be shared | create it once in `RootView` |
-| Request authorization or start a background session at launch | put it behind `ForegroundGate` |
+| Request authorization at launch, from `init`, or on a scene change | request only from a dialog-button tap (overview section 8) |
+| Start a background session at launch | put it behind `ForegroundGate` |
 | `await` inside a repository's read-modify-write | compute, then commit synchronously on the main actor |
 | Add a Swift package to solve a design problem | compose it from repository, seam, and view model, or ask first |
 | Hardcode a color or font | use `UI/Theme/` tokens |

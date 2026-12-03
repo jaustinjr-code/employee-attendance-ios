@@ -14,6 +14,13 @@ enum AccessibilityID {
         static let clockButton = "attendance.clockButton"
     }
 
+    enum Location {
+        static let setupChip = "location.setupChip"
+        static let permissionDialog = "location.permission.dialog"
+        static let permissionConfirm = "location.permission.confirm"
+        static let permissionDismiss = "location.permission.dismiss"
+    }
+
     enum Settings {
         static let root = "settings.root"
     }

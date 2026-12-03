@@ -60,7 +60,7 @@ docs/<author>/<slug>         docs/jaustinjr/ios-architecture
 ## A first change
 
 1. Pick a `Planned` row in [architecture/android-parity.md](architecture/android-parity.md) with no
-   dependencies, such as P1 (the location access ladder, a model with derived booleans).
+   dependencies, such as A4 (`ClockNotificationPreference`, an enum with a default).
 2. Read the Android implementation it names.
 3. Follow [playbooks/adding-a-feature.md](playbooks/adding-a-feature.md).
 4. Run `scripts/validate.sh`, flip the row to `Built`, and open a pull request against `v2`.
