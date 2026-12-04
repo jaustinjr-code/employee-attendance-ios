@@ -61,4 +61,90 @@ struct AppGraphStartupPlacementTests {
         #expect(await settle { container.proximityRepository.currentProximity == .inside })
         startup.stop()
     }
+
+    /// The launch order matters: `ProximityRepository.events` does not replay, so the auto clock
+    /// controller must subscribe before the relay can deliver a region event that was waiting when the
+    /// app relaunched. The fake delivers the exit inside `events()`, the relay's first act, which is the
+    /// earliest possible moment, and the gate is never released. With the order `[relay, controller]`
+    /// the relay's first slice runs before the controller subscribes and the departure is lost.
+    @Test func anExitDeliveredAtTheRelaysFirstOpportunityIsClockedOutBecauseTheControllerSubscribesFirst() async throws {
+        let gate = FakeForegroundGate()
+        let registrar = FakeGeofenceRegistrar()
+        let container = DefaultAppContainer(
+            secureStore: InMemorySecureStore(),
+            makeLocationAuthorizer: { FakeLocationAuthorizer() },
+            makeNotificationAuthorizer: { FakeNotificationAuthorizer() },
+            makeLocationTracker: { FakeLocationTracker() },
+            makeBackgroundSession: { FakeBackgroundLocationSession() },
+            makeGeofenceRegistrar: { registrar },
+            makeForegroundGate: { gate },
+            makeClockNotifier: { FakeClockNotifier() }
+        )
+        container.workLocationRepository.registerWorkLocation(
+            try WorkLocation(id: "office", name: "Office", latitude: 37, longitude: -122, radiusMeters: 100)
+        )
+        // The persisted state says inside (nobody is listening yet, so no event is lost here).
+        container.proximityRepository.onGeofenceTransition(targetId: "office", state: .inside)
+        let proximity = container.proximityRepository
+        registrar.onEventsRequested = { proximity.onGeofenceTransition(targetId: "office", state: .outside) }
+        let startup = container.makeAppStartup()
+
+        startup.run()
+
+        #expect(await settle { container.attendanceRepository.currentAttendance["office"]?.lastClockOut != nil })
+        #expect(gate.pendingCount == 1) // Never released.
+        startup.stop()
+    }
+
+    /// After a reboot, a region event relaunches the app before first unlock: worksites, proximity, and
+    /// the clock preference are all unreadable. The exit is committed with no event (unknown to outside).
+    /// On unlock the stores must reseed in a fixed order (worksites, clock settings, ..., proximity
+    /// LAST), or proximity emits `departed` while the worksite is still unknown and the clock-out is
+    /// dropped, or is handled with the default preference instead of the stored one.
+    @Test func aDepartureRecoveredByTheReseedAfterUnlockIsClockedOutWithTheStoredPreference() async throws {
+        let store = InMemorySecureStore()
+        // What was on disk before the reboot: an office, inside it, and the Silent preference.
+        DefaultWorkLocationRepository(store: store).registerWorkLocation(
+            try WorkLocation(id: "office", name: "Office", latitude: 37, longitude: -122, radiusMeters: 100)
+        )
+        ProximityRepository(store: SecureProximityStateStore(store: store))
+            .onGeofenceTransition(targetId: "office", state: .inside)
+        DefaultClockNotificationSettingsStore(store: store).setPreference(.silent)
+        let locked = [
+            DefaultWorkLocationRepository.storeKey, SecureProximityStateStore.key,
+            DefaultClockNotificationSettingsStore.storeKey,
+        ]
+        for key in locked { store.setUnavailable(true, forKey: key) }
+
+        let gate = FakeForegroundGate()
+        let registrar = FakeGeofenceRegistrar()
+        let signal = FakeProtectedDataSignal()
+        let notifier = FakeClockNotifier()
+        let container = DefaultAppContainer(
+            secureStore: store,
+            makeLocationAuthorizer: { FakeLocationAuthorizer() },
+            makeNotificationAuthorizer: { FakeNotificationAuthorizer() },
+            makeLocationTracker: { FakeLocationTracker() },
+            makeBackgroundSession: { FakeBackgroundLocationSession() },
+            makeGeofenceRegistrar: { registrar },
+            makeForegroundGate: { gate },
+            makeProtectedDataSignal: { signal },
+            makeClockNotifier: { notifier }
+        )
+        let startup = container.makeAppStartup()
+        startup.run()
+        #expect(await settle { registrar.eventsRequestCount == 1 })
+
+        registrar.emit(.exited(targetId: "office")) // Locked: unknown to outside, no event.
+        #expect(await settle { container.proximityRepository.currentProximity == .outside })
+        #expect(container.attendanceRepository.currentAttendance["office"]?.lastClockOut == nil)
+
+        for key in locked { store.setUnavailable(false, forKey: key) }
+        signal.fire() // First unlock.
+
+        #expect(container.attendanceRepository.currentAttendance["office"]?.lastClockOut != nil)
+        await quiesce()
+        #expect(notifier.posted.isEmpty) // Silent, the stored preference, not the notifyUndo default.
+        startup.stop()
+    }
 }

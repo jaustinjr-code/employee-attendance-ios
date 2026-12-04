@@ -12,7 +12,16 @@ protocol StartupTask: AnyObject {
     /// A short name for logs.
     var name: String { get }
 
+    /// Synchronous setup that must happen before ANY task's `run()` can start, such as subscribing to a
+    /// non-replaying stream. `AppStartup` calls it on every task of a group before creating the first
+    /// `Task` of that group, so array order cannot matter. Default: nothing.
+    func prepare()
+
     func run() async throws
+}
+
+extension StartupTask {
+    func prepare() {}
 }
 
 /// A `StartupTask` built from a closure, for wiring in `DefaultAppContainer` and for tests.

@@ -25,6 +25,13 @@ import Foundation
         locationSubject.send(sample)
     }
 
+    private(set) var clearAllCount = 0
+
+    func clearAll() {
+        clearAllCount += 1
+        locationSubject.send(nil)
+    }
+
     func updateStatus(_ status: TrackingStatus) {
         statusUpdates.append(status)
         statusSubject.send(status)

@@ -30,7 +30,8 @@ Feature guides live in `features/` and are created with the code they describe.
 | Guide | Open it when you |
 | --- | --- |
 | [features/attendance-home.md](features/attendance-home.md) | change the home screen, the clock button, the location control (pill and chips), the location detail screen, or the toolbar and routes |
-| [features/worksites.md](features/worksites.md) | change the worksite list, the switch confirmation, the registration form, geocoding, autocomplete, or the reverse-geocode privacy setting |
-| [features/storage-and-proximity.md](features/storage-and-proximity.md) | add a persisted repository (`DegradedPersistence`), feed proximity, or add startup work |
+| [features/worksites.md](features/worksites.md) | change the worksite list, the switch confirmation, the registration form, geocoding, autocomplete, or how the reverse-geocode setting is read |
+| [features/settings-and-notifications.md](features/settings-and-notifications.md) | change auto clock, the clock notification preference, notification categories and actions, the notification delegate, the settings screen, or delete all data |
+| [features/storage-and-proximity.md](features/storage-and-proximity.md) | add a persisted repository (`DegradedPersistence`, `DegradedSetting`, the reseeder list), feed proximity, or add startup work (`prepare()`) |
 | [features/location-permissions.md](features/location-permissions.md) | change the permission sheets, the setup chip, what persists under `location_permission`, or the purpose strings |
-| [features/location-tracking.md](features/location-tracking.md) | change the location producers or their cadence, the tracking status, region registration, the launch relay, the coordinator, or the re-seed after a locked launch |
+| [features/location-tracking.md](features/location-tracking.md) | change the location producers or their cadence, the tracking status, region registration, the launch relay, the coordinator, or the re-seed order after a locked launch |

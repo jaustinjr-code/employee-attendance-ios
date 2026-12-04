@@ -18,6 +18,20 @@ protocol AppContainer: AnyObject {
     var addressGeocoder: any AddressGeocoder { get }
     var addressAutocomplete: any AddressAutocomplete { get }
     var privacySettingsStore: any PrivacySettingsStore { get }
+    var clockNotificationSettingsStore: any ClockNotificationSettingsStore { get }
+    /// Posts clock notifications. Shared with the worksite switch flow (W2). Authorization is never
+    /// requested through it (parity P7: the permission flow owns that).
+    var clockNotifier: any ClockNotifier { get }
+    /// Read-only use here: Settings asks `isAuthorized()` to explain that "Ask me to confirm" needs
+    /// notifications. Requests happen only in the permission flow (parity P7).
+    var notificationAuthorizer: any NotificationAuthorizer { get }
+    /// "Delete all data" (S3). Built over the private registrar, so no view model reaches it.
+    var appDataEraser: any AppDataEraser { get }
+
+    /// Installs the notification delegate and registers the notification categories. The `AppDelegate`
+    /// calls this before `application(_:didFinishLaunchingWithOptions:)` returns, so an action tap that
+    /// relaunches the app is delivered (overview section 8). Requests no authorization.
+    func installNotificationHandling()
 
     /// A new foreground collector over the container's tracker, location state, and proximity. Not a
     /// singleton: `LocationViewModel` owns the one that runs, so exactly one collector exists per
@@ -42,6 +56,7 @@ final class DefaultAppContainer: AppContainer {
     private let makeActivationSignal: () -> any AppActivationSignal
     private let makeAddressGeocoder: () -> any AddressGeocoder
     private let makeAddressAutocomplete: () -> any AddressAutocomplete
+    private let makeClockNotifier: () -> any ClockNotifier
 
     /// - Parameters:
     ///   - secureStore: persistence for every repository. Defaults to `ProtectedFileStore`.
@@ -66,6 +81,8 @@ final class DefaultAppContainer: AppContainer {
     ///     network.
     ///   - makeAddressAutocomplete: builds the address autocomplete seam, on first use. Defaults to
     ///     `MKLocalSearchCompleter`.
+    ///   - makeClockNotifier: builds the clock notification seam, on first use. Defaults to
+    ///     `UNUserNotificationCenter`. `UITestAppContainer` passes a fake that records and never posts.
     init(
         secureStore: any SecureStore = ProtectedFileStore(),
         now: @escaping () -> Date = { Date() },
@@ -78,7 +95,8 @@ final class DefaultAppContainer: AppContainer {
         makeProtectedDataSignal: @escaping () -> any ProtectedDataSignal = { UIApplicationProtectedDataSignal() },
         makeActivationSignal: @escaping () -> any AppActivationSignal = { UIApplicationActivationSignal() },
         makeAddressGeocoder: @escaping () -> any AddressGeocoder = { PlatformAddressGeocoder() },
-        makeAddressAutocomplete: @escaping () -> any AddressAutocomplete = { MapKitAddressAutocomplete() }
+        makeAddressAutocomplete: @escaping () -> any AddressAutocomplete = { MapKitAddressAutocomplete() },
+        makeClockNotifier: @escaping () -> any ClockNotifier = { UserNotificationClockNotifier() }
     ) {
         self.secureStore = secureStore
         self.now = now
@@ -92,34 +110,53 @@ final class DefaultAppContainer: AppContainer {
         self.makeActivationSignal = makeActivationSignal
         self.makeAddressGeocoder = makeAddressGeocoder
         self.makeAddressAutocomplete = makeAddressAutocomplete
+        self.makeClockNotifier = makeClockNotifier
     }
 
     let secureStore: any SecureStore
 
-    /// One signal for every repository that can start degraded.
+    /// One signal for every store that can start degraded. Only `protectedDataReseeder` subscribes to it.
     private lazy var protectedDataSignal: any ProtectedDataSignal = makeProtectedDataSignal()
 
-    lazy var attendanceRepository: any AttendanceRepository = DefaultAttendanceRepository(
-        store: secureStore,
-        now: now,
-        protectedData: protectedDataSignal
+    // The stores that can start degraded are held as their concrete types, so `protectedDataReseeder`
+    // can list them as `Reseedable` with the compiler checking it.
+    private lazy var defaultAttendanceRepository = DefaultAttendanceRepository(store: secureStore, now: now)
+    private lazy var defaultWorkLocationRepository = DefaultWorkLocationRepository(store: secureStore)
+    private lazy var defaultLocationPermissionRepository = DefaultLocationPermissionRepository(
+        authorizer: makeLocationAuthorizer(),
+        notifications: notificationAuthorizer,
+        store: secureStore
     )
+    private lazy var defaultPrivacySettingsStore = DefaultPrivacySettingsStore(store: secureStore)
+    private lazy var defaultClockNotificationSettingsStore = DefaultClockNotificationSettingsStore(store: secureStore)
 
-    lazy var workLocationRepository: any WorkLocationRepository = DefaultWorkLocationRepository(
-        store: secureStore,
-        protectedData: protectedDataSignal
-    )
+    lazy var attendanceRepository: any AttendanceRepository = defaultAttendanceRepository
+
+    lazy var workLocationRepository: any WorkLocationRepository = defaultWorkLocationRepository
 
     lazy var proximityRepository: ProximityRepository = ProximityRepository(
-        store: SecureProximityStateStore(store: secureStore),
-        protectedData: protectedDataSignal
+        store: SecureProximityStateStore(store: secureStore)
     )
 
-    lazy var locationPermissionRepository: any LocationPermissionRepository = DefaultLocationPermissionRepository(
-        authorizer: makeLocationAuthorizer(),
-        notifications: makeNotificationAuthorizer(),
-        store: secureStore,
-        protectedData: protectedDataSignal
+    lazy var locationPermissionRepository: any LocationPermissionRepository = defaultLocationPermissionRepository
+
+    lazy var notificationAuthorizer: any NotificationAuthorizer = makeNotificationAuthorizer()
+
+    /// Reseeds every degraded store, once, in one order, when protected data becomes available (ADR 0002):
+    /// worksites, clock settings, attendance, location permission, privacy, then proximity LAST.
+    /// Proximity can emit `departed` while it reseeds, and the auto clock controller needs the worksites
+    /// and the clock preference back by then. Created in `makeAppStartup()`, so it exists during a
+    /// background relaunch with no scene, and kept for the process by the container.
+    private lazy var protectedDataReseeder = ProtectedDataReseeder(
+        signal: protectedDataSignal,
+        reseedables: [
+            defaultWorkLocationRepository,
+            defaultClockNotificationSettingsStore,
+            defaultAttendanceRepository,
+            defaultLocationPermissionRepository,
+            defaultPrivacySettingsStore,
+            proximityRepository,
+        ]
     )
 
     lazy var foregroundGate: any ForegroundGate = makeForegroundGate()
@@ -132,10 +169,11 @@ final class DefaultAppContainer: AppContainer {
 
     lazy var addressAutocomplete: any AddressAutocomplete = makeAddressAutocomplete()
 
-    lazy var privacySettingsStore: any PrivacySettingsStore = DefaultPrivacySettingsStore(
-        store: secureStore,
-        protectedData: protectedDataSignal
-    )
+    lazy var privacySettingsStore: any PrivacySettingsStore = defaultPrivacySettingsStore
+
+    lazy var clockNotificationSettingsStore: any ClockNotificationSettingsStore = defaultClockNotificationSettingsStore
+
+    lazy var clockNotifier: any ClockNotifier = makeClockNotifier()
 
     func makeForegroundLocationCollector() -> any ForegroundLocationCollector {
         DefaultForegroundLocationCollector(
@@ -161,6 +199,41 @@ final class DefaultAppContainer: AppContainer {
         proximity: proximityRepository
     )
 
+    private lazy var attendanceAutoClockController = AttendanceAutoClockController(
+        events: proximityRepository.events,
+        workLocationRepository: workLocationRepository,
+        attendanceRepository: attendanceRepository,
+        notifier: clockNotifier,
+        settings: clockNotificationSettingsStore,
+        now: now
+    )
+
+    /// The center holds its delegate weakly, so the container keeps it for the process.
+    private lazy var clockNotificationDelegate = ClockNotificationDelegate(
+        handler: ClockActionHandler(
+            attendanceRepository: attendanceRepository,
+            workLocationRepository: workLocationRepository,
+            now: now
+        )
+    )
+
+    lazy var appDataEraser: any AppDataEraser = DefaultAppDataEraser(
+        attendance: attendanceRepository,
+        workLocations: workLocationRepository,
+        proximity: proximityRepository,
+        permission: locationPermissionRepository,
+        privacySettings: privacySettingsStore,
+        clockSettings: clockNotificationSettingsStore,
+        locationState: locationStateRepository,
+        registrar: geofenceRegistrar,
+        notifier: clockNotifier
+    )
+
+    func installNotificationHandling() {
+        clockNotificationDelegate.install()
+        clockNotifier.registerCategories()
+    }
+
     private lazy var locationFeatureCoordinator = LocationFeatureCoordinator(
         permissionRepository: locationPermissionRepository,
         workLocationRepository: workLocationRepository,
@@ -174,13 +247,16 @@ final class DefaultAppContainer: AppContainer {
     )
 
     func makeAppStartup() -> AppStartup {
+        // Built here so the reseeder is listening from launch, including a relaunch with no scene.
+        _ = protectedDataReseeder
         // Launch tasks must observe events that arrive with no scene: the region monitor is reopened
         // and awaited here, or a region event that relaunches the app is lost (overview section 8).
-        // Foreground tasks start a background session, so they wait for the first foreground. The
-        // auto clock controller joins `launchTasks` when it is built.
-        AppStartup(
+        // Foreground tasks start a background session, so they wait for the first foreground. The auto
+        // clock controller is a launch task for the same reason as the relay: the departure that
+        // relaunches the app has no scene, and the relay's event must find a subscriber.
+        return AppStartup(
             foregroundGate: foregroundGate,
-            launchTasks: [geofenceEventRelay],
+            launchTasks: [attendanceAutoClockController, geofenceEventRelay],
             foregroundTasks: [locationFeatureCoordinator]
         )
     }

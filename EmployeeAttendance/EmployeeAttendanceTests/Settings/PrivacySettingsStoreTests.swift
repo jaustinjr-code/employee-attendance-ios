@@ -9,7 +9,9 @@ struct PrivacySettingsStoreTests {
         store: InMemorySecureStore = InMemorySecureStore(),
         signal: FakeProtectedDataSignal = FakeProtectedDataSignal()
     ) -> (DefaultPrivacySettingsStore, InMemorySecureStore, FakeProtectedDataSignal) {
-        (DefaultPrivacySettingsStore(store: store, protectedData: signal), store, signal)
+        let settings = DefaultPrivacySettingsStore(store: store)
+        signal.drive(settings)
+        return (settings, store, signal)
     }
 
     @Test func reverseGeocodingIsOnByDefault() {
@@ -52,13 +54,15 @@ struct PrivacySettingsStoreTests {
     private func makeDegraded(stored: Bool) -> (DefaultPrivacySettingsStore, InMemorySecureStore, FakeProtectedDataSignal, Data?) {
         let store = InMemorySecureStore()
         if !stored {
-            let seeding = DefaultPrivacySettingsStore(store: store, protectedData: FakeProtectedDataSignal())
+            let seeding = DefaultPrivacySettingsStore(store: store)
             seeding.setReverseGeocodeEnabled(false)
         }
         let original = store.rawData(forKey: DefaultPrivacySettingsStore.storeKey)
         store.setUnavailable(true, forKey: DefaultPrivacySettingsStore.storeKey)
         let signal = FakeProtectedDataSignal()
-        return (DefaultPrivacySettingsStore(store: store, protectedData: signal), store, signal, original)
+        let settings = DefaultPrivacySettingsStore(store: store)
+        signal.drive(settings)
+        return (settings, store, signal, original)
     }
 
     @Test func anUnreadableEntryUsesTheDefaultAndIsNeverOverwritten() {
@@ -77,7 +81,6 @@ struct PrivacySettingsStoreTests {
         signal.fire()
 
         #expect(settings.currentReverseGeocodeEnabled == false)
-        #expect(signal.activeSubscriptionCount == 0)
     }
 
     @Test func reseedKeepsAValueTheUserSetWhileDegradedAndWritesIt() {
@@ -95,13 +98,11 @@ struct PrivacySettingsStoreTests {
         let (settings, _, signal, _) = makeDegraded(stored: false)
         signal.fire()
         #expect(settings.currentReverseGeocodeEnabled)
-        #expect(signal.activeSubscriptionCount == 1)
     }
 
     @Test func clearAllWhileDegradedDropsTheEntryAndPersistsAgain() {
-        let (settings, store, signal, _) = makeDegraded(stored: false)
+        let (settings, store, _, _) = makeDegraded(stored: false)
         settings.clearAll()
-        #expect(signal.activeSubscriptionCount == 0)
         store.setUnavailable(false, forKey: DefaultPrivacySettingsStore.storeKey)
 
         settings.setReverseGeocodeEnabled(false)

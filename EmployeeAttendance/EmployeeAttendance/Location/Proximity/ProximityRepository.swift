@@ -23,7 +23,7 @@ import OSLog
 /// worksite at a time (overview section 8). An exit for target B while inside target A would flip
 /// the global state and fire a spurious `departed(B)`. Monitoring more than one region at once
 /// requires replacing the single state with the set of target ids currently inside.
-final class ProximityRepository: ProximityUpdater {
+final class ProximityRepository: ProximityUpdater, Reseedable {
     /// Current truth. Replays the current value to each new subscriber.
     var proximity: AnyPublisher<ProximityState, Never> { proximitySubject.eraseToAnyPublisher() }
 
@@ -40,10 +40,6 @@ final class ProximityRepository: ProximityUpdater {
     private let eventsSubject = PassthroughSubject<ProximityEvent, Never>()
     private var lastTargetId: String?
     private let logger = AppLog.logger("ProximityRepository")
-    /// The write-skip latch lives in `SecureProximityStateStore`, so only this helper's subscription
-    /// half is used (`watch`; its own `canPersist` is never read). The subscription exists only while
-    /// the store is degraded.
-    private let degraded: DegradedPersistence
 
     /// The id of the target the current `proximity` state belongs to, or `nil` if none has been
     /// committed. `LocationFeatureCoordinator` seeds the OS region with `currentProximity` only when this
@@ -54,19 +50,13 @@ final class ProximityRepository: ProximityUpdater {
     /// still sees the previous `inside` and emits `departed` instead of swallowing it.
     init(
         store: any ProximityStateStore,
-        exitBufferMeters: Double = ProximityCalculator.defaultExitBufferMeters,
-        protectedData: any ProtectedDataSignal = UIApplicationProtectedDataSignal()
+        exitBufferMeters: Double = ProximityCalculator.defaultExitBufferMeters
     ) {
         self.store = store
         self.exitBufferMeters = exitBufferMeters
         self.proximitySubject = CurrentValueSubject(store.load())
         self.lastTargetId = store.loadTargetId()
-        self.degraded = DegradedPersistence(protectedData: protectedData)
         logger.debug("seeded from store: state=\(self.proximitySubject.value.rawValue, privacy: .public)")
-        // Subscribe only while degraded, like the other repositories.
-        if store.isDegraded {
-            degraded.watch { [weak self] in self?.reseed() }
-        }
     }
 
     /// Reconciles with the store after it was unreadable at construction. Does nothing when the store
@@ -79,7 +69,6 @@ final class ProximityRepository: ProximityUpdater {
     /// left while we could not read, and `departed` is emitted now. Synchronous end to end.
     func reseed() {
         guard let persisted = store.recoverIfDegraded() else { return }
-        degraded.recover()
         let memory = proximitySubject.value
         guard memory != .unknown || lastTargetId != nil else {
             lastTargetId = persisted.targetId
@@ -112,6 +101,15 @@ final class ProximityRepository: ProximityUpdater {
         )
         logger.debug("onLocation: distance=\(distance, privacy: .private)m -> \(next.rawValue, privacy: .public)")
         setState(next, targetId: target.id)
+    }
+
+    /// Forgets everything, including the persisted state, and emits NO event (not even `departed`): this is
+    /// "delete all data", not a departure. Works while degraded.
+    func clearAll() {
+        proximitySubject.send(.unknown)
+        lastTargetId = nil
+        store.clear()
+        logger.debug("clearAll")
     }
 
     /// Clears proximity, for example when tracking stops or no target is registered. Emits

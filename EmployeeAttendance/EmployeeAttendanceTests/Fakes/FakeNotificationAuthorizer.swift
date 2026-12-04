@@ -13,6 +13,8 @@ import Foundation
         self.grantsOnRequest = grantsOnRequest
     }
 
+    func isAuthorized() async -> Bool { authorized }
+
     func requestAuthorization() async -> Bool {
         requestCount += 1
         if !authorized { authorized = grantsOnRequest }

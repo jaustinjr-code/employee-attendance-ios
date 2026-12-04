@@ -25,7 +25,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `UI/Attendance/AttendanceUiState.swift` | raw fields plus the display rules (`isClockedIn`, `attendanceClockIn`, `attendanceClockOut`, `status`) |
 | `UI/Attendance/AttendanceUiState+Preview.swift` | `#Preview` fixtures, `DEBUG` only |
 | `UI/Attendance/GreetingHeaderView.swift`, `ClockCardView.swift`, `LiveClockView.swift` | components |
-| `UI/Settings/SettingsView.swift` | placeholder pushed by the settings button until S1 to S3 land |
+| `UI/Settings/SettingsView.swift` | the settings screen the settings button pushes, through `LazyViewModelHost` ([settings-and-notifications.md](settings-and-notifications.md#the-settings-screen)) |
 
 ---
 
@@ -105,8 +105,10 @@ divergence (parity F4).
 An automatic clock-out stays off this screen, matching Android (F8). The rule is
 `AttendanceUiState.attendanceClockOut`. The detail screen uses a different rule,
 `LocationUiState.detailClockOut`, which shows a clock-out of any source when it is newer than the
-last clock-in. Nothing in the app records automatic events yet. They arrive with the auto clock
-controller (parity A3). The UI tests seed one with `-uiTestingAttendance autoClockOut`.
+last clock-in. Automatic events come from `AttendanceAutoClockController` (parity A3,
+[settings-and-notifications.md](settings-and-notifications.md#how-auto-clock-runs)). An automatic
+clock-in does show here, as "Clocked in at <time>", because the rule hides only an automatic
+clock-out. The UI tests seed an automatic clock-out with `-uiTestingAttendance autoClockOut`.
 
 ---
 
@@ -135,8 +137,8 @@ The greeting text is a fixed string (`attendance.greeting.title`). The date name
 | `EmployeeAttendanceTests/UI/AttendanceViewModelTests.swift` | date name and midnight rollover, which record the button writes to, the manual versus automatic clock-out rule, release of the view model |
 | `EmployeeAttendanceTests/Attendance/DefaultAttendanceRepositoryTests.swift` | the event log, derivation, undo, persistence |
 | `EmployeeAttendanceTests/UI/LocationViewModelTests.swift` | `isSetUp`, `canShowMap`, approximate-only, the collector start and stop rules, the tracking display, distance, the detail record and `detailClockOut`, release of the view model |
-| `EmployeeAttendanceUITests/AttendanceHomeUITests.swift` | greeting and date shown, the clock ticks, clock in then out toggles the button and status, settings navigation |
-| `EmployeeAttendanceUITests/LocationHomeUITests.swift` | which control shows for each access and worksite combination, the pill's proximity and distance, the pill opening the detail screen, the map versus the locked notice, Manage Worksites from the detail screen, a manual clock-out showing and an automatic one staying off the screen |
+| `EmployeeAttendanceUITests/AttendanceHomeUITests.swift` | greeting and date shown, the clock ticks, clock in then out toggles the button and status, settings navigation (it waits for `settings.preference.notifyUndo`) |
+| `EmployeeAttendanceUITests/LocationHomeUITests.swift` | which control shows for each access and worksite combination, the pill's proximity and distance, the pill opening the detail screen, the map versus the locked notice, Manage Worksites from the detail screen, a manual clock-out showing and an automatic one staying off the screen, arriving at the worksite clocking the user in automatically |
 
 ---
 

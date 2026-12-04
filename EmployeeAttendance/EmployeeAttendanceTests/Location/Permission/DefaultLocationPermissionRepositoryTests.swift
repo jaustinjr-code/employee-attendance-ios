@@ -256,9 +256,9 @@ struct DefaultLocationPermissionRepositoryTests {
         let repo = DefaultLocationPermissionRepository(
             authorizer: FakeLocationAuthorizer(state: whenInUse),
             notifications: FakeNotificationAuthorizer(),
-            store: store,
-            protectedData: signal
+            store: store
         )
+        signal.drive(repo)
         return (repo, store, signal)
     }
 

@@ -12,7 +12,7 @@ final class AttendanceHomeUITests: XCTestCase {
         static let clock = "attendance.clock"
         static let status = "attendance.status"
         static let clockButton = "attendance.clockButton"
-        static let settingsRoot = "settings.root"
+        static let settingsRoot = "settings.preference.notifyUndo"
     }
 
     private func launchApp() -> XCUIApplication {

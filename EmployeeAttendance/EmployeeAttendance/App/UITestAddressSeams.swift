@@ -42,3 +42,20 @@ final class UITestAddressAutocomplete: AddressAutocomplete {
         GeocodedPoint(latitude: 37.7749, longitude: -122.4194, formattedAddress: "Test Plaza, 100 Test Street")
     }
 }
+
+/// A `ClockNotifier` for UI tests: records every request and never posts, so no notification reaches the
+/// system and no authorization is involved.
+final class UITestClockNotifier: ClockNotifier {
+    private(set) var posted: [ClockNotificationRequest] = []
+    private(set) var removeAllCount = 0
+
+    func registerCategories() {}
+
+    func post(_ request: ClockNotificationRequest) async {
+        posted.append(request)
+    }
+
+    func removeAll() async {
+        removeAllCount += 1
+    }
+}

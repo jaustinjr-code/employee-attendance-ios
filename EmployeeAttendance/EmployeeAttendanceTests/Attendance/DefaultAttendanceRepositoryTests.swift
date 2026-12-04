@@ -155,7 +155,9 @@ struct DefaultAttendanceRepositoryTests {
         let original = try #require(store.rawData(forKey: key))
         store.setUnavailable(true, forKey: key)
         let signal = FakeProtectedDataSignal()
-        return (DefaultAttendanceRepository(store: store, protectedData: signal), store, signal, original)
+        let repo = DefaultAttendanceRepository(store: store)
+        signal.drive(repo)
+        return (repo, store, signal, original)
     }
 
     @Test func anAttendanceLogIsNotOverwrittenWhenUnreadable() throws {

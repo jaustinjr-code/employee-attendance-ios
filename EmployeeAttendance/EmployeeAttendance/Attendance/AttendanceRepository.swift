@@ -23,6 +23,17 @@ nonisolated struct LocationAttendance: Sendable, Equatable {
         self.lastClockOutManual = lastClockOutManual
     }
 
+    /// The most recent event, or `nil` if there is none. At equal timestamps the clock out wins, matching
+    /// `isClockedIn`.
+    var latestEvent: (type: ClockType, timestamp: Date)? {
+        switch (lastClockIn, lastClockOut) {
+        case (nil, nil): nil
+        case let (clockIn?, nil): (.clockIn, clockIn)
+        case let (nil, clockOut?): (.clockOut, clockOut)
+        case let (clockIn?, clockOut?): clockIn > clockOut ? (.clockIn, clockIn) : (.clockOut, clockOut)
+        }
+    }
+
     /// Currently clocked in: there is a clock in and no later clock out.
     var isClockedIn: Bool {
         guard let lastClockIn else { return false }
@@ -73,7 +84,7 @@ extension AttendanceRepository {
 ///
 /// The event log is the source of truth: seeded from the store at construction and written back on
 /// every mutation. Timestamps come from the injected `now` closure, so tests control time.
-final class DefaultAttendanceRepository: AttendanceRepository {
+final class DefaultAttendanceRepository: AttendanceRepository, Reseedable {
     /// On-disk shape. Carries a schema version from day one (ADR 0002).
     private struct Stored: Codable {
         var schemaVersion = 1
@@ -92,24 +103,21 @@ final class DefaultAttendanceRepository: AttendanceRepository {
     private var events: [AttendanceEvent]
     /// Not `canPersist` when the stored log could not be read. Writing then would overwrite real data
     /// with an empty or partial log, so the repository degrades to in-memory only.
-    private let degraded: DegradedPersistence
+    private let degraded = DegradedPersistence()
     private let attendanceSubject: CurrentValueSubject<[String: LocationAttendance], Never>
     private let logger = AppLog.logger("AttendanceRepository")
 
     init(
         store: any SecureStore,
         remote: any AttendanceRemoteDataSource = StubAttendanceRemoteDataSource(),
-        now: @escaping () -> Date = { Date() },
-        protectedData: any ProtectedDataSignal = UIApplicationProtectedDataSignal()
+        now: @escaping () -> Date = { Date() }
     ) {
         self.store = store
-        self.degraded = DegradedPersistence(protectedData: protectedData)
-        self.remote = remote
+                self.remote = remote
         self.now = now
         let loaded = degraded.load(Stored.self, forKey: Self.storeKey, from: store, logger: logger)?.events ?? []
         events = loaded
         attendanceSubject = CurrentValueSubject(Self.derive(from: loaded))
-        degraded.watchIfDegraded { [weak self] in self?.reseed() }
     }
 
     func recordClockIn(locationId: String, source: ClockSource, at date: Date?) {

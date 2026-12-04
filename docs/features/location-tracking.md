@@ -5,8 +5,9 @@ background producer under Always, registers one OS region for the active worksit
 and region events into `ProximityRepository`. It delivers parity rows T1 to T6 (T1, T4, and T5
 diverge), G4 to G8, and N4, completes N9 with coarse location, and builds part of A6, N2, and
 N3. `LocationViewModel` reads it for the home pill and the detail screen and runs the foreground
-producer ([attendance-home.md](attendance-home.md#the-location-control)). Auto clock (A3) is
-Planned.
+producer ([attendance-home.md](attendance-home.md#the-location-control)). The auto clock controller
+that turns proximity events into attendance is in
+[settings-and-notifications.md](settings-and-notifications.md#how-auto-clock-runs).
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
@@ -30,6 +31,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `Location/AppActivationSignal.swift` | seam over `UIApplication.didBecomeActiveNotification`, with `UIApplicationActivationSignal` |
 | `Location/LocationFeatureCoordinator.swift` | the foreground task that reconciles tracking and the region with permission and worksite, and feeds fixes to proximity |
 | `Storage/ProtectedDataSignal.swift` | seam over `UIApplication.protectedDataDidBecomeAvailableNotification`, which triggers the re-seed |
+| `Storage/ProtectedDataReseeder.swift` | `Reseedable` and `ProtectedDataReseeder`, the one subscriber to that signal, which re-seeds the stores in a fixed order |
 | `Info.plist` | `UIBackgroundModes` = `location` |
 | `App/UITestLocationSeams.swift` | the UI-test fakes for every seam above |
 
@@ -72,8 +74,8 @@ flowchart LR
 The diagram leaves out the foreground producer, which the view layer owns. `LocationViewModel`
 holds one `DefaultForegroundLocationCollector` from `AppContainer.makeForegroundLocationCollector()`.
 The collector reads `ProximityRepository.proximity` and writes into `LocationStateRepository`
-through its own `LocationTracker` stream. The diagram also leaves out the `ProtectedDataSignal`
-subscriptions in the repositories.
+through its own `LocationTracker` stream. The diagram also leaves out `ProtectedDataReseeder` and
+`AttendanceAutoClockController`, the other launch task, which consumes `ProximityRepository.events`.
 
 ---
 
@@ -211,7 +213,9 @@ and the coordinator's initializer has no default for either.
 to `entered` and `.unsatisfied` to `exited`, logs `.unmonitored`, and ignores `.unknown`. It
 commits each transition with `ProximityRepository.onGeofenceTransition(targetId:state:)`. It runs
 at launch so that a region event that relaunches the app with no scene still reaches proximity
-(A6 groundwork, N3). If the monitor's stream ends on its own, the relay logs a warning and no
+(A6, N3). `AttendanceAutoClockController`, the other launch task, subscribes to
+`ProximityRepository.events` in `prepare()` before the relay's `run()` starts, so the resulting
+event is recorded. If the monitor's stream ends on its own, the relay logs a warning and no
 region event arrives until the next launch. The rule and its reason are in
 [overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on), and
 the registration design is in
@@ -222,17 +226,25 @@ the registration design is in
 ## Recovering after a locked launch
 
 A region event can relaunch the app before the first unlock after boot, when the protected files
-cannot be read. `DefaultAttendanceRepository`, `DefaultWorkLocationRepository`,
-`DefaultLocationPermissionRepository`, `DefaultPrivacySettingsStore`, and `ProximityRepository`
-then seed empty or default state and refuse to write over the real data. Each uses
-`DegradedPersistence` for the latch and the subscription
-([storage-and-proximity.md](storage-and-proximity.md#adding-a-persisted-repository)). When `ProtectedDataSignal` fires, each `reseed()` reads the entry,
-merges it with what was committed in memory, and resumes writing. For proximity, a stored
-`inside` with an in-memory `outside` for the same target emits the `departed` that was missed.
+cannot be read. `DefaultWorkLocationRepository`, `DefaultClockNotificationSettingsStore`,
+`DefaultAttendanceRepository`, `DefaultLocationPermissionRepository`,
+`DefaultPrivacySettingsStore`, and `ProximityRepository` then seed empty or default state and
+refuse to write over the real data
+([storage-and-proximity.md](storage-and-proximity.md#adding-a-persisted-repository)). None of them
+subscribes to anything. `ProtectedDataReseeder`, built in `makeAppStartup()`, holds the one
+subscription to `ProtectedDataSignal`. When it fires, the reseeder calls each store's `reseed()`
+synchronously in that order, which reads the entry, merges it with what was committed in memory,
+and resumes writing.
+
+Proximity is last on purpose. A stored `inside` with an in-memory `outside` for the same target
+emits the `departed` that was missed, and `AttendanceAutoClockController` clocks it out at once. By
+then the worksite and the clock preference are back, so the controller resolves the worksite and
+uses the stored preference
+([overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on)).
 The merge rule for each key is in
 [ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-re-seeding-when-protected-data-becomes-available),
-and the `privacy_settings` rule is in its
-[next amendment](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-one-degraded-persistence-helper-and-a-fifth-store).
+and the settings keys and the order are in its
+[2026-12-04 amendment](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-04-one-reseeder-in-a-fixed-order-and-settings-over-degradedsetting).
 
 ---
 
@@ -255,7 +267,7 @@ wait with `settle` and `quiesce`, never with a sleep.
 | `Geofence/RegionRegistrationPlanTests.swift` | the idempotence rule, the geometry tolerance, replacing an `.unmonitored` record |
 | `Geofence/GeofenceEventRelayTests.swift` | transitions reaching proximity, target switches, cancellation |
 | `Coordination/LocationFeatureCoordinatorTests.swift` | the reconcile for each input, cancellation of a reconcile in flight, registration failure, the proximity pipeline, seeding by `currentProximityTargetId` (including the first registration of a run and no recorded target), activation revalidating the session, and an activation after a permission drop doing no work |
-| `Coordination/AppGraphStartupPlacementTests.swift` | the relay running at launch with no foreground, and the coordinator waiting for the gate, through the real `DefaultAppContainer` |
+| `Coordination/AppGraphStartupPlacementTests.swift` | the relay running at launch with no foreground, the coordinator waiting for the gate, an exit delivered at the relay's first opportunity being clocked out (the launch order), and a departure recovered by the re-seed after unlock being clocked out with the stored preference (the re-seed order), through the real `DefaultAppContainer` |
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendanceTests/`. The re-seed tests live in each
 repository's own test file ([storage-and-proximity.md](storage-and-proximity.md#tests)).
@@ -278,7 +290,7 @@ change to them validated.
 | The status bar indicator from `CLBackgroundActivitySession` (T4) | no test inspects the status bar, and UI tests never create a session |
 | `CLLocationUpdate.liveUpdates` delivery, cadence, and battery cost (T2, T3) | every test uses `FakeLocationTracker` or `UITestLocationTracker` |
 | iOS 18 session diagnostics confirming a healthy session, and the iOS 17 fallback (T5) | `CoreLocationBackgroundSession` has no unit test, and the iOS 17 path cannot be reached in the simulator |
-| The re-seed after a locked boot | the simulator has no locked-boot state |
+| The re-seed after a locked boot, and the departure it recovers being clocked out | the simulator has no locked-boot state. The order is unit-tested with `FakeProtectedDataSignal` |
 
 ---
 
@@ -290,8 +302,8 @@ change to them validated.
 | M9 | Medium | The background producer (T3) is a continuous `liveUpdates(.default)` stream. The 120 s interval only filters | redesign it on significant-change monitoring |
 | Minor 3 | Minor | If M4 fails, every activation recreates the session | track an `awaitingFirstDiagnostic` flag. Blocked on M4 |
 
-M8 (one `DegradedPersistence` helper, proximity subscribed only while degraded) and Minors 1, 2,
-4, 5, 6, and 7 are resolved. The fixes are described in this guide, in
-[storage-and-proximity.md](storage-and-proximity.md), and in the 2026-12-03 amendments to
-[ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-one-degraded-persistence-helper-and-a-fifth-store)
+M8 (one `DegradedPersistence` helper) and Minors 1, 2, 4, 5, 6, and 7 are resolved. Since then the
+per-store subscriptions M8 consolidated have been replaced by `ProtectedDataReseeder`. The fixes
+are described in this guide, in [storage-and-proximity.md](storage-and-proximity.md), and in the
+amendments to [ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-04-one-reseeder-in-a-fixed-order-and-settings-over-degradedsetting)
 and [ADR 0003](../architecture/decisions/0003-clmonitor-region-monitoring.md#amendment-2026-12-03-geometry-tolerance-and-unmonitored-records).

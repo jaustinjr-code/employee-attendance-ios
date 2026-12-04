@@ -290,6 +290,18 @@ struct WorksiteRegistrationViewModelTests {
         #expect(rig.tracker.openStreamCount == 0)
     }
 
+    @Test func aBiasFixCancelledByAModeChangeIsAskedForAgainByALaterQuery() async {
+        let rig = Rig(access: .always)
+        rig.viewModel.onAddressChange("1 Main")
+        await settle { rig.tracker.requestedConfigs.count == 1 }
+        rig.viewModel.onCaptureModeChange(.current)
+        rig.viewModel.onCaptureModeChange(.address)
+        await settle { rig.tracker.openStreamCount == 0 }
+        rig.viewModel.onAddressChange("2 Main")
+        await settle { rig.tracker.requestedConfigs.count == 2 }
+        #expect(rig.tracker.requestedConfigs.count == 2)
+    }
+
     @Test func aDisabledAutocompleteIsNeverAsked() {
         let rig = Rig(access: .none)
         rig.autocomplete.isEnabled = false

@@ -33,6 +33,12 @@ These are the rules a change is reviewed against. Each rule states its reason. R
   I/O or CPU work. Say why in a one-line comment.
 - **Every long-lived `Task` has an owner that cancels it.** View model tasks are cancelled when the
   view model is torn down. App-lifetime tasks are stored by `AppStartup`.
+- **A startup task that consumes a non-replaying stream subscribes in `prepare()`.**
+  `AttendanceAutoClockController.prepare()` subscribes to `ProximityRepository.events`. Reason:
+  `AppStartup` calls `prepare()` on every task of a group before any of them runs, so an event a sibling
+  delivers in its first slice still finds the subscriber
+  ([overview.md section 8](architecture/overview.md#8-constraints-the-architecture-depends-on)).
+  Keep `prepare()` synchronous and idempotent.
 - **Long-lived closures capture `[weak self]`.** Reason: a repository subscription that captures a
   view model strongly keeps the screen alive.
 

@@ -17,12 +17,14 @@ enum UITestSupport {
         access: String = "always",
         worksites: Int = 0,
         withFix: Bool = true,
-        attendance: String? = nil
+        attendance: String? = nil,
+        notificationsDenied: Bool = false
     ) -> XCUIApplication {
         let app = XCUIApplication()
         var arguments = ["-uiTesting", "-uiTestingAccess", access, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if withFix { arguments += ["-uiTestingLocation", fix] }
         if worksites > 0 { arguments += ["-uiTestingWorksite", String(worksites)] }
+        if notificationsDenied { arguments += ["-uiTestingNotifications", "denied"] }
         if let attendance { arguments += ["-uiTestingAttendance", attendance] }
         app.launchArguments = arguments
         app.launch()

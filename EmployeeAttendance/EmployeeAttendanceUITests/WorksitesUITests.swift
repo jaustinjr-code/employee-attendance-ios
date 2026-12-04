@@ -57,9 +57,13 @@ final class WorksitesUITests: XCTestCase {
     }
 
     private func useAddressMode(_ app: XCUIApplication) {
-        app.buttons["Enter an address"].tap()
+        // The second segment of the mode picker, found through the picker's identifier, not its text.
+        app.segmentedControls[ID.modePicker].buttons.element(boundBy: 1).tap()
         XCTAssertTrue(app.textFields[ID.addressField].waitForExistence(timeout: 5))
     }
+
+    // These tests launch with no fix: with a fix at the worksite, the auto clock controller would clock
+    // the user in on arrival, and they want to drive the clock by hand.
 
     // MARK: list (W1)
 
@@ -70,7 +74,7 @@ final class WorksitesUITests: XCTestCase {
     }
 
     func testTheListMarksTheActiveWorksiteWithTextAndSetsAnotherActive() {
-        let app = UITestSupport.launch(worksites: 2)
+        let app = UITestSupport.launch(worksites: 2, withFix: false)
         openWorksites(app)
         XCTAssertEqual(app.staticTexts.matching(identifier: ID.rowName).count, 2)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: ID.activeMarker).count, 1)
@@ -91,7 +95,7 @@ final class WorksitesUITests: XCTestCase {
     }
 
     func testRemovingAWorksiteDropsItFromTheList() {
-        let app = UITestSupport.launch(worksites: 2)
+        let app = UITestSupport.launch(worksites: 2, withFix: false)
         openWorksites(app)
         app.buttons.matching(identifier: ID.remove).firstMatch.tap()
         let one = NSPredicate { _, _ in app.staticTexts.matching(identifier: ID.rowName).count == 1 }
@@ -104,7 +108,7 @@ final class WorksitesUITests: XCTestCase {
     // MARK: switching while clocked in (W2)
 
     func testSwitchingWhileClockedInAsksFirstAndConfirmingSwitches() {
-        let app = UITestSupport.launch(worksites: 2)
+        let app = UITestSupport.launch(worksites: 2, withFix: false)
         let clock = app.buttons[ID.clockButton]
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
         clock.tap() // Clock in at the active worksite, Test HQ.
@@ -126,7 +130,7 @@ final class WorksitesUITests: XCTestCase {
     }
 
     func testCancellingTheSwitchKeepsTheActiveWorksite() {
-        let app = UITestSupport.launch(worksites: 2)
+        let app = UITestSupport.launch(worksites: 2, withFix: false)
         let clock = app.buttons[ID.clockButton]
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
         clock.tap()
@@ -145,7 +149,7 @@ final class WorksitesUITests: XCTestCase {
     }
 
     func testSwitchingWhileNotClockedInNeedsNoConfirmation() {
-        let app = UITestSupport.launch(worksites: 2)
+        let app = UITestSupport.launch(worksites: 2, withFix: false)
         openWorksites(app)
         app.buttons.matching(identifier: ID.setActive).firstMatch.tap()
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 1))
