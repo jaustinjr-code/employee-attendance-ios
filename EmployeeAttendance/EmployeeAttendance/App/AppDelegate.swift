@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Hosted unit tests launch the app. Real startup work would make results depend on simulator
         // state, so it must not run there (overview section 8).
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return true }
+        // The notification delegate must be set before this method returns, or an action tap that
+        // relaunches a terminated app is not delivered. Neither call requests authorization. Behind
+        // the guard above, so hosted unit tests never touch the real notification center.
+        container.installNotificationHandling()
         let startup = container.makeAppStartup()
         startup.run()
         self.startup = startup // Lives as long as the process.

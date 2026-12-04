@@ -125,7 +125,8 @@ final class LocationHomeUITests: XCTestCase {
     // MARK: a manual clock-out shows, an automatic one does not (F8)
 
     func testAManualClockOutShowsOnTheAttendanceScreen() {
-        let app = UITestSupport.launch(access: "always", worksites: 1)
+        // No fix: with one at the worksite, arrival would clock the user in automatically first.
+        let app = UITestSupport.launch(access: "always", worksites: 1, withFix: false)
         let button = app.buttons[ID.clockButton]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
@@ -136,10 +137,23 @@ final class LocationHomeUITests: XCTestCase {
     }
 
     func testAnAutomaticClockOutStaysOffTheAttendanceScreen() {
-        let app = UITestSupport.launch(access: "always", worksites: 1, attendance: "autoClockOut")
+        let app = UITestSupport.launch(access: "always", worksites: 1, withFix: false, attendance: "autoClockOut")
         let button = app.buttons[ID.clockButton]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         XCTAssertEqual(button.label, "Clock in") // The seeded record is clocked out.
         UITestSupport.assertAbsent(app.staticTexts[ID.status])
+    }
+
+    // MARK: auto clock on arrival (A3)
+
+    func testArrivingAtTheWorksiteClocksTheUserInAutomatically() {
+        // The fixed fix sits on the worksite's center, so the first fix is an arrival. The default
+        // preference is notify-with-undo: the clock-in is recorded at once, and the fake notifier posts
+        // nothing.
+        let app = UITestSupport.launch(access: "always", worksites: 1)
+        let status = app.staticTexts[ID.status]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        UITestSupport.waitForLabel(status, containing: "Clocked in at")
+        XCTAssertEqual(app.buttons[ID.clockButton].label, "Clock out")
     }
 }

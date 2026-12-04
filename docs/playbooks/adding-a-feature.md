@@ -30,8 +30,11 @@ behavior and the iOS structure, not the Kotlin shape.
    `AnyPublisher` plus a synchronous `currentX` read named after it (`activeWorkLocation` and
    `currentActiveWorkLocation`). Persist through `SecureStore`, and when `load` throws
    `SecureStoreError.unavailable`, run in memory and do not write that key. `DegradedPersistence`
-   holds that latch and the re-seed subscription
-   ([steps](../features/storage-and-proximity.md#adding-a-persisted-repository)). No `await` between
+   holds that latch, and a single setting with a default wraps `DegradedSetting` instead
+   ([steps](../features/storage-and-proximity.md#adding-a-persisted-repository)). **A new
+   `SecureStore`-backed store must conform to `Reseedable` and be added to the reseeder list in
+   `DefaultAppContainer`, before proximity.** Otherwise it never recovers from a locked launch. Give
+   it a `clearAll()` and call it from `DefaultAppDataEraser.eraseAll()`. No `await` between
    reading and writing state. Mirror to a remote data source through `BestEffortMirror`, as
    `DefaultWorkLocationRepository` does.
 4. **Wire it.** Add the property to the `AppContainer` protocol, implement it as a `lazy var` in
@@ -43,6 +46,9 @@ behavior and the iOS structure, not the Kotlin shape.
    app-lifetime coordination may use as a `private lazy var` and leave it off the protocol, as
    `geofenceRegistrar` and `locationTrackingController` are. The rules and the current list of
    factory parameters are in [overview.md section 4](../architecture/overview.md#4-dependency-injection).
+   App-lifetime work is a `StartupTask` in `makeAppStartup()`. If it subscribes to a stream that does
+   not replay, it subscribes in `prepare()`
+   ([overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on)).
 5. **View model.** `@MainActor @Observable final class`. Expose one `UiState` struct with raw
    fields plus derived computed properties, so views never re-derive policy.
 6. **Views.** A container view owns the view model and passes `uiState` and closures to a
@@ -97,6 +103,9 @@ commands produce Info.plist". A new background mode or entitlement also changes
 | Build a view model per destination when it is meant to be shared | create it once in `RootView` |
 | Request authorization at launch, from `init`, or on a scene change | request only from a dialog-button tap (overview section 8) |
 | Start a background session at launch | put it behind `ForegroundGate` |
+| Subscribe to a non-replaying stream inside a startup task's `run()` | subscribe in `prepare()`, which `AppStartup` calls before any task runs |
+| Subscribe a store to `ProtectedDataSignal` | conform it to `Reseedable` and list it in `protectedDataReseeder`, before proximity |
+| Set the notification center's delegate from a view or a gated task | install it in `installNotificationHandling()`, which `AppDelegate` calls during launch |
 | `await` inside a repository's read-modify-write | compute, then commit synchronously on the main actor |
 | Add a Swift package to solve a design problem | compose it from repository, seam, and view model, or ask first |
 | Hardcode a color or font | use `UI/Theme/` tokens |

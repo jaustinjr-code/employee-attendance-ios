@@ -21,6 +21,15 @@ import Foundation
     /// Whether the store reports itself degraded at construction. Set before building the repository.
     var isDegraded = false
 
+    private(set) var clearCount = 0
+
+    func clear() {
+        clearCount += 1
+        state = .unknown
+        targetId = nil
+        isDegraded = false
+    }
+
     func recoverIfDegraded() -> PersistedProximity? {
         defer { recoverable = nil }
         if recoverable != nil { isDegraded = false }

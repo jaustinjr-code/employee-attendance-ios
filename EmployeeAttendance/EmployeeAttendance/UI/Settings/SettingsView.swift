@@ -1,26 +1,30 @@
 import SwiftUI
 
-/// Placeholder until the real settings screen (notification and privacy preferences) lands.
+/// Container for the settings screen (S1 to S3). `RootView` builds the view model for this destination.
+/// It also announces the delete result, which appears below the fold at large text sizes.
 struct SettingsView: View {
+    let viewModel: SettingsViewModel
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
-        Text(LocalizedStringResource("settings.placeholder.body"))
-            .font(Theme.Typography.status)
-            .foregroundStyle(Theme.Palette.secondaryText)
-            .multilineTextAlignment(.center)
-            .padding(Theme.Spacing.large)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.Palette.background)
-            .accessibilityIdentifier(AccessibilityID.Settings.root)
-            .navigationTitle(Text(LocalizedStringResource("settings.title")))
-            .navigationBarTitleDisplayMode(.inline)
+        SettingsContentView(
+            uiState: viewModel.uiState,
+            onPreferenceSelected: viewModel.onPreferenceSelected,
+            onReverseGeocodeChanged: viewModel.onReverseGeocodeChanged,
+            onDeleteTapped: viewModel.onDeleteTapped,
+            onDeleteConfirmed: viewModel.onDeleteConfirmed,
+            onDeleteCancelled: viewModel.onDeleteCancelled
+        )
+        .navigationTitle(Text(LocalizedStringResource("settings.title")))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: viewModel.refreshNotificationAuthorization)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { viewModel.refreshNotificationAuthorization() }
+        }
+        .onChange(of: viewModel.uiState.deleteStatus) { _, status in
+            if status == .deleted {
+                AccessibilityNotification.Announcement(String(localized: "settings.data.deleted")).post()
+            }
+        }
     }
-}
-
-#Preview("Light") {
-    NavigationStack { SettingsView() }
-}
-
-#Preview("Dark") {
-    NavigationStack { SettingsView() }
-        .preferredColorScheme(.dark)
 }

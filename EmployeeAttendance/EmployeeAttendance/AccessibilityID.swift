@@ -66,6 +66,14 @@ enum AccessibilityID {
     }
 
     enum Settings {
-        static let root = "settings.root"
+        static let preferenceSilent = "settings.preference.silent"
+        static let preferenceNotifyUndo = "settings.preference.notifyUndo"
+        static let preferenceConfirm = "settings.preference.confirm"
+        static let reverseGeocodeToggle = "settings.reverseGeocodeToggle"
+        static let confirmNeedsNotificationsNote = "settings.confirmNeedsNotificationsNote"
+        static let deleteAll = "settings.deleteAll"
+        static let deleteConfirm = "settings.deleteConfirm"
+        static let deleteCancel = "settings.deleteCancel"
+        static let deleteResult = "settings.deleteResult"
     }
 }

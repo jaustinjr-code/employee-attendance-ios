@@ -128,3 +128,94 @@ repositories do.
 
 `FakeProtectedDataSignal.activeSubscriptionCount` lets a test assert that a store holds a
 subscription only while degraded (`Storage/DegradedPersistenceTests.swift`).
+
+## Amendment (2026-12-04): one reseeder in a fixed order, and settings over `DegradedSetting`
+
+The decision is unchanged. This supersedes these statements in the 2026-12-03 amendments: that
+`DefaultAppContainer` passes the `ProtectedDataSignal` to each store, that each store subscribes
+to it while degraded, the `watchIfDegraded(onRecover:)` and `watch(onRecover:)` rows of the
+`DegradedPersistence` API table, and that `FakeProtectedDataSignal.activeSubscriptionCount` shows a
+store subscribed only while degraded. No store subscribes to the signal any more.
+
+### Why the order now matters
+
+`AttendanceAutoClockController` turns a `departed` event into a clock-out, and it resolves the
+event's worksite and reads the clock preference at that moment. After a reboot, a region exit can
+relaunch the app before the first unlock. Every store is then degraded, and the exit moves
+proximity from `unknown` to `outside` with no event. At the first unlock, `ProximityRepository`'s
+re-seed finds `inside` on disk and emits the missed `departed`. With one subscription per store, the
+re-seed order would be the order in which the graph happened to create the stores. If proximity
+re-seeded before the worksites, the controller would not resolve the worksite and would drop the
+clock-out. If it re-seeded before the clock settings, the clock-out would be handled with the
+default preference instead of the stored one.
+
+### What changed
+
+`Storage/ProtectedDataReseeder.swift` holds the only subscription to the signal. It takes an
+ordered list of `Reseedable` objects (`func reseed()`), holds them weakly, and calls each `reseed()`
+synchronously, in list order, every time the signal fires. Nothing can interleave, because every
+re-seed runs on the main actor with no suspension. `DefaultAppContainer` owns one instance as a
+`private lazy var` and builds it in this order, with proximity last:
+
+1. `DefaultWorkLocationRepository`
+2. `DefaultClockNotificationSettingsStore`
+3. `DefaultAttendanceRepository`
+4. `DefaultLocationPermissionRepository`
+5. `DefaultPrivacySettingsStore`
+6. `ProximityRepository`
+
+`makeAppStartup()` touches the reseeder, so it exists on a background relaunch with no scene. A
+store that conforms to `Reseedable` but is missing from this list never re-seeds, and no test
+catches that yet.
+
+`DegradedPersistence` is now the latch only:
+
+| Member | What it does |
+| --- | --- |
+| `load(_:forKey:from:logger:)` | reads the key. Returns the value, or `nil` when there is none or it cannot be decoded. When `SecureStore.load` throws, it latches `canPersist` to false and returns `nil` |
+| `recover()` | sets `canPersist` back to true. Safe when not degraded |
+| `canPersist`, `isDegraded` | the latch a store checks before every write, and its negation |
+
+Its initializer takes no argument. `ProximityRepository` no longer holds one: its latch lives in
+`SecureProximityStateStore`, and its `reseed()` returns at once unless
+`SecureProximityStateStore.recoverIfDegraded()` returns a value.
+
+`Storage/DegradedSetting.swift` is a generic `DegradedSetting<Value: Codable & Equatable>`: one
+observable setting with a default, under one key, with the latch, the merge rule, `clearAll()`, and
+`reseed()`. `DefaultPrivacySettingsStore` and the new `DefaultClockNotificationSettingsStore` are
+thin wrappers over it. Both settings keys are stored in one shape:
+
+```json
+{"schemaVersion": 1, "value": true}
+```
+
+A value that cannot be decoded, such as an unknown `ClockNotificationPreference` raw value, loads as
+the default. The previous `privacy_settings` shape (`schemaVersion`, `reverseGeocodeEnabled`) does
+not decode under the new one and also loads as the default. Before the settings screen existed no
+code wrote a non-default value under that key, so no stored choice is lost.
+
+Merge rules for the two settings keys. They join the table in the first 2026-12-03 amendment, and
+the `privacy_settings` row replaces the one in the second:
+
+| Key | Merge rule |
+| --- | --- |
+| `privacy_settings` | a value the user set while degraded wins, because it is newer, and is written. Otherwise the stored value is adopted. With no stored value the default (`true`) stays |
+| `clock_notification_settings` | the same rule. With no stored value the default (`notifyUndo`) stays |
+
+`clearAll()` on either settings store removes the entry and calls `recover()`, even while degraded.
+`ProximityRepository` now has a `clearAll()` too. It sets `unknown`, emits no event, and removes the
+entry through `SecureProximityStateStore.clear()`, which also resets that store's latch.
+
+### Consequences
+
+- Building the reseeder creates every store in the list, so a background relaunch with no scene
+  now constructs `DefaultLocationPermissionRepository` and the `CLLocationManager` inside its
+  `CoreLocationAuthorizer`. Construction reads authorization and never requests it, which
+  [overview section 8](../overview.md#8-constraints-the-architecture-depends-on) allows.
+- A new `SecureStore`-backed store must conform to `Reseedable` and be added to the list in
+  `DefaultAppContainer`, before `ProximityRepository`.
+- The tests drive re-seeds with `FakeProtectedDataSignal.drive(_:)`, which builds a real
+  `ProtectedDataReseeder` over the given stores, and `fire()`. The order is covered by
+  `ProtectedDataReseederTests` and by
+  `AppGraphStartupPlacementTests.aDepartureRecoveredByTheReseedAfterUnlockIsClockedOutWithTheStoredPreference`.
+  A real locked boot is still unverified on a device.

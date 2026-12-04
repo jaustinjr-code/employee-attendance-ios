@@ -64,7 +64,9 @@ struct RootView: View {
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .settings:
-                        SettingsView()
+                        LazyViewModelHost(make: { SettingsViewModel.make(viewModels.container) }) { viewModel in
+                            SettingsView(viewModel: viewModel)
+                        }
                     case .locationDetail:
                         LocationDetailView(
                             viewModel: viewModels.location,

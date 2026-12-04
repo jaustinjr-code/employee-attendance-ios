@@ -35,7 +35,7 @@ protocol WorkLocationRepository: AnyObject {
 /// The store is the source of truth: state is seeded from it at construction and every mutation
 /// writes back, so registrations survive relaunch. Every mutation is a synchronous read-modify-write
 /// on the main actor with no `await`, so callers cannot interleave (the Swift form of `@Synchronized`).
-final class DefaultWorkLocationRepository: WorkLocationRepository {
+final class DefaultWorkLocationRepository: WorkLocationRepository, Reseedable {
     /// On-disk shape. Carries a schema version from day one (ADR 0002).
     private struct Stored: Codable {
         var schemaVersion = 1
@@ -58,18 +58,16 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
     private let logger = AppLog.logger("WorkLocationRepository")
     /// Not `canPersist` when the stored worksites could not be read. Writing then would overwrite real
     /// data, so the repository degrades to in-memory only.
-    private let degraded: DegradedPersistence
+    private let degraded = DegradedPersistence()
     /// Ids removed while degraded, so a re-seed does not bring a deliberately removed worksite back.
     private var removedWhileDegraded: Set<String> = []
 
     init(
         store: any SecureStore,
-        remote: any WorkLocationRemoteDataSource = StubWorkLocationRemoteDataSource(),
-        protectedData: any ProtectedDataSignal = UIApplicationProtectedDataSignal()
+        remote: any WorkLocationRemoteDataSource = StubWorkLocationRemoteDataSource()
     ) {
         self.store = store
         self.remote = remote
-        self.degraded = DegradedPersistence(protectedData: protectedData)
         // A corrupt payload loads as nil (SecureStore contract) and seeds an empty repository. An
         // unavailable one also seeds empty, but must never be written over.
         let stored = degraded.load(Stored.self, forKey: Self.storeKey, from: store, logger: logger)
@@ -79,7 +77,6 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
         workLocationsSubject = CurrentValueSubject(locations)
         activeSubject = CurrentValueSubject(active)
         logger.debug("init: loaded \(locations.count) location(s)")
-        degraded.watchIfDegraded { [weak self] in self?.reseed() }
     }
 
     func setActiveWorkLocation(id: String) {

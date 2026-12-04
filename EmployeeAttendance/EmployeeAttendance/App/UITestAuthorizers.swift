@@ -53,5 +53,15 @@ final class UITestLocationAuthorizer: LocationAuthorizer {
 
 /// A `NotificationAuthorizer` for UI tests that grants without showing the system prompt.
 final class UITestNotificationAuthorizer: NotificationAuthorizer {
-    func requestAuthorization() async -> Bool { true }
+    private let authorized: Bool
+
+    /// - Parameter authorized: whether notifications are allowed. `-uiTestingNotifications denied` makes
+    ///   it false, so the Settings note for "Ask me to confirm" can be tested.
+    init(authorized: Bool = true) {
+        self.authorized = authorized
+    }
+
+    func requestAuthorization() async -> Bool { authorized }
+
+    func isAuthorized() async -> Bool { authorized }
 }

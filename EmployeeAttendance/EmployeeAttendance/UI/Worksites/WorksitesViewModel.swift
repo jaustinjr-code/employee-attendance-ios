@@ -9,27 +9,41 @@ import OSLog
 /// clocks them out of the one they leave (W2). `onSetActive` therefore either switches at once or
 /// parks the request in `uiState.pendingSwitch`, and `onConfirmSwitchActive` completes it.
 ///
-/// Android also posts a clock-out notification on that switch. iOS has no `ClockNotifier` yet (A5),
-/// so only the clock-out is recorded.
+/// Like Android, the confirmed switch also posts a "Clocked out at X" notification (no Undo) naming the
+/// worksite the user left.
 @Observable
 final class WorksitesViewModel {
     private(set) var uiState = WorksitesUiState()
 
     @ObservationIgnored private let workLocationRepository: any WorkLocationRepository
     @ObservationIgnored private let attendanceRepository: any AttendanceRepository
+    @ObservationIgnored private let notifier: any ClockNotifier
+    @ObservationIgnored private let now: () -> Date
+    /// The latest notification post. It captures no `self`, finishes on its own, and must not be
+    /// cancelled when the screen goes away, or the user would miss the notification for a clock-out that
+    /// was recorded. So it has an owner (this property) but no cancellation.
+    @ObservationIgnored private var notifyTask: Task<Void, Never>?
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private let logger = AppLog.logger("WorksitesViewModel")
 
     static func make(_ container: AppContainer) -> WorksitesViewModel {
         WorksitesViewModel(
             workLocationRepository: container.workLocationRepository,
-            attendanceRepository: container.attendanceRepository
+            attendanceRepository: container.attendanceRepository,
+            notifier: container.clockNotifier
         )
     }
 
-    init(workLocationRepository: any WorkLocationRepository, attendanceRepository: any AttendanceRepository) {
+    init(
+        workLocationRepository: any WorkLocationRepository,
+        attendanceRepository: any AttendanceRepository,
+        notifier: any ClockNotifier,
+        now: @escaping () -> Date = { Date() }
+    ) {
         self.workLocationRepository = workLocationRepository
         self.attendanceRepository = attendanceRepository
+        self.notifier = notifier
+        self.now = now
         Publishers.CombineLatest3(
             workLocationRepository.workLocations,
             workLocationRepository.activeWorkLocation,
@@ -62,6 +76,13 @@ final class WorksitesViewModel {
            attendanceRepository.currentAttendance[previous.id]?.isClockedIn == true {
             logger.debug("switching away from a clocked-in worksite; clocking out first")
             attendanceRepository.recordClockOut(locationId: previous.id, source: .manual)
+            let request = ClockNotificationRequest(
+                kind: .recorded(withUndo: false),
+                worksiteName: previous.name,
+                payload: ClockNotificationPayload(locationId: previous.id, type: .clockOut, timestamp: now(), source: .manual)
+            )
+            let notifier = notifier
+            notifyTask = Task { await notifier.post(request) }
         }
         workLocationRepository.setActiveWorkLocation(id: id)
         uiState.pendingSwitch = nil

@@ -32,6 +32,10 @@ protocol LocationStateRepository: AnyObject {
 
     /// Called by `LocationTrackingController`. Publishes only on change.
     func updateStatus(_ status: TrackingStatus)
+
+    /// Forgets the latest fix (personal location data). Leaves the tracking status alone: the controller
+    /// owns it. Backs "delete all data".
+    func clearAll()
 }
 
 final class DefaultLocationStateRepository: LocationStateRepository {
@@ -48,6 +52,11 @@ final class DefaultLocationStateRepository: LocationStateRepository {
 
     func publishLocation(_ sample: LocationSample) {
         locationSubject.send(sample)
+    }
+
+    func clearAll() {
+        guard locationSubject.value != nil else { return }
+        locationSubject.send(nil)
     }
 
     func updateStatus(_ status: TrackingStatus) {

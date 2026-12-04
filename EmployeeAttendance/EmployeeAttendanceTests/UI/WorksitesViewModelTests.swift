@@ -13,12 +13,23 @@ struct WorksitesViewModelTests {
     private func makeViewModel(
         attendance: [String: LocationAttendance] = [:]
     ) throws -> (WorksitesViewModel, DefaultWorkLocationRepository, FakeAttendanceRepository) {
+        let (viewModel, workLocations, attendance, _) = try makeViewModelWithNotifier(attendance: attendance)
+        return (viewModel, workLocations, attendance)
+    }
+
+    private func makeViewModelWithNotifier(
+        attendance: [String: LocationAttendance] = [:]
+    ) throws -> (WorksitesViewModel, DefaultWorkLocationRepository, FakeAttendanceRepository, FakeClockNotifier) {
         let workLocations = DefaultWorkLocationRepository(store: InMemorySecureStore())
         workLocations.registerWorkLocation(try site("a", name: "Alpha"))
         workLocations.registerWorkLocation(try site("b", name: "Beta"))
         let attendanceRepository = FakeAttendanceRepository(attendance: attendance)
-        let viewModel = WorksitesViewModel(workLocationRepository: workLocations, attendanceRepository: attendanceRepository)
-        return (viewModel, workLocations, attendanceRepository)
+        let notifier = FakeClockNotifier()
+        let viewModel = WorksitesViewModel(
+            workLocationRepository: workLocations, attendanceRepository: attendanceRepository,
+            notifier: notifier, now: { Self.noon }
+        )
+        return (viewModel, workLocations, attendanceRepository, notifier)
     }
 
     // MARK: list (W1)
@@ -72,6 +83,27 @@ struct WorksitesViewModelTests {
         #expect(attendance.recordedClockOuts == [.init(locationId: "a", source: .manual, date: nil)])
         #expect(workLocations.currentActiveWorkLocation?.id == "b")
         #expect(viewModel.uiState.pendingSwitch == nil)
+    }
+
+    @Test func confirmingPostsAClockedOutNotificationNamingThePreviousWorksite() async throws {
+        let (viewModel, _, _, notifier) = try makeViewModelWithNotifier(attendance: ["a": .init(lastClockIn: Self.noon)])
+        viewModel.onConfirmSwitchActive(id: "b")
+        await settle { !notifier.posted.isEmpty }
+        let request = try #require(notifier.posted.first)
+        #expect(notifier.posted.count == 1)
+        #expect(request.kind == .recorded(withUndo: false))
+        #expect(request.worksiteName == "Alpha")
+        #expect(request.payload.locationId == "a")
+        #expect(request.payload.type == .clockOut)
+        #expect(request.payload.source == .manual)
+        #expect(request.payload.timestamp == Self.noon)
+    }
+
+    @Test func switchingWhenNotClockedInPostsNothing() async throws {
+        let (viewModel, _, _, notifier) = try makeViewModelWithNotifier()
+        viewModel.onConfirmSwitchActive(id: "b")
+        await quiesce()
+        #expect(notifier.posted.isEmpty)
     }
 
     @Test func cancellingLeavesEverythingAsItWas() throws {

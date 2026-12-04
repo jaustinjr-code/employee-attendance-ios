@@ -20,6 +20,9 @@ import Foundation
     private(set) var eventsRequestCount = 0
     /// Whether the task running a suspended `register` was cancelled by the time it resumed.
     private(set) var registerResumedCancelled = false
+    /// Runs synchronously inside `events()`, so a test can deliver a transition at the relay's very first
+    /// opportunity, before any other launch task has had a turn after it.
+    var onEventsRequested: (() -> Void)?
     /// Throw this from `register`.
     var registerError: (any Error)?
     /// Park `register` until `releaseRegister()`, to hold a reconcile in flight.
@@ -52,6 +55,7 @@ import Foundation
 
     func events() -> AsyncStream<GeofenceTransition> {
         eventsRequestCount += 1
+        onEventsRequested?()
         return stream
     }
 

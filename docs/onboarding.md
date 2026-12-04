@@ -59,8 +59,9 @@ docs/<author>/<slug>         docs/jaustinjr/ios-architecture
 
 ## A first change
 
-1. Pick a `Planned` row in [architecture/android-parity.md](architecture/android-parity.md) with no
-   dependencies, such as A4 (`ClockNotificationPreference`, an enum with a default).
+1. Pick a `Planned` or `Partly built` row in
+   [architecture/android-parity.md](architecture/android-parity.md). Every functional row is built,
+   so the open rows are non-functional (N2, N6, N10, N11).
 2. Read the Android implementation it names.
 3. Follow [playbooks/adding-a-feature.md](playbooks/adding-a-feature.md).
 4. Run `scripts/validate.sh`, flip the row to `Built`, and open a pull request against `v2`.

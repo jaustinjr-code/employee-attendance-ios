@@ -63,7 +63,7 @@ protocol LocationPermissionRepository: AnyObject {
 ///
 /// Main-actor isolated. Every mutation is a synchronous read-modify-write with no `await`, so
 /// callers cannot interleave.
-final class DefaultLocationPermissionRepository: LocationPermissionRepository {
+final class DefaultLocationPermissionRepository: LocationPermissionRepository, Reseedable {
     /// On-disk shape. Carries a schema version from day one (ADR 0002).
     private struct Stored: Codable {
         var schemaVersion = 1
@@ -86,19 +86,17 @@ final class DefaultLocationPermissionRepository: LocationPermissionRepository {
     private let logger = AppLog.logger("LocationPermissionRepository")
     /// Not `canPersist` when the stored prompt state could not be read. Writing then would overwrite
     /// real data, so the repository degrades to in-memory only.
-    private let degraded: DegradedPersistence
+    private let degraded = DegradedPersistence()
 
     /// Seeds from the store and READS the current authorization. It never requests anything.
     init(
         authorizer: any LocationAuthorizer,
         notifications: any NotificationAuthorizer,
-        store: any SecureStore,
-        protectedData: any ProtectedDataSignal = UIApplicationProtectedDataSignal()
+        store: any SecureStore
     ) {
         self.authorizer = authorizer
         self.notifications = notifications
         self.store = store
-        self.degraded = DegradedPersistence(protectedData: protectedData)
 
         let stored = degraded.load(Stored.self, forKey: Self.storeKey, from: store, logger: logger)
         promptSubject = CurrentValueSubject(LocationPermissionPromptState(
@@ -109,7 +107,6 @@ final class DefaultLocationPermissionRepository: LocationPermissionRepository {
         // The handler lives in the authorizer, which this object owns, so it must not own us back.
         authorizer.onChange = { [weak self] state in self?.apply(state) }
         logger.debug("init: access=\(self.permissionSubject.value.accessLevel.rawValue, privacy: .public)")
-        degraded.watchIfDegraded { [weak self] in self?.reseed() }
     }
 
     /// Re-reads the store after it was unreadable at construction, and merges.

@@ -32,6 +32,10 @@ protocol ProximityStateStore: AnyObject {
     /// the construction-time reads can set it, so a repository checks it once after seeding and
     /// subscribes to `ProtectedDataSignal` only if it is true (M8).
     var isDegraded: Bool { get }
+
+    /// Deletes the stored state, even when the store is degraded (deleting everything leaves nothing to
+    /// protect), and saves normally from then on. Backs "delete all data".
+    func clear()
 }
 
 /// `ProximityStateStore` over a `SecureStore`.
@@ -69,6 +73,11 @@ final class SecureProximityStateStore: ProximityStateStore {
     }
 
     var isDegraded: Bool { !canPersist }
+
+    func clear() {
+        store.remove(forKey: Self.key)
+        canPersist = true
+    }
 
     func recoverIfDegraded() -> PersistedProximity? {
         guard !canPersist else { return nil }

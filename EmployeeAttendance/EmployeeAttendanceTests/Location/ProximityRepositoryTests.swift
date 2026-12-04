@@ -230,7 +230,9 @@ struct ProximityRepositoryTests {
         let original = try #require(store.rawData(forKey: SecureProximityStateStore.key))
         store.setUnavailable(true, forKey: SecureProximityStateStore.key)
         let signal = FakeProtectedDataSignal()
-        return (ProximityRepository(store: SecureProximityStateStore(store: store), protectedData: signal), store, signal, original)
+        let repo = ProximityRepository(store: SecureProximityStateStore(store: store))
+        signal.drive(repo)
+        return (repo, store, signal, original)
     }
 
     @Test func proximityStateIsNotOverwrittenWhenUnreadable() throws {
@@ -304,7 +306,8 @@ struct ProximityRepositoryTests {
     @Test func reseedIsANoOpForAHealthyStore() {
         let store = FakeProximityStateStore(state: .inside, targetId: "t1")
         let signal = FakeProtectedDataSignal()
-        let repo = ProximityRepository(store: store, protectedData: signal)
+        let repo = ProximityRepository(store: store)
+        signal.drive(repo)
 
         signal.fire()
 

@@ -14,12 +14,14 @@ final class UITestAppContainer: AppContainer {
     ///   - fix: the one location fix every stream yields, or nil for none (`-uiTestingLocation`).
     ///   - worksites: registered before the app starts, the first active (`-uiTestingWorksite`).
     ///   - attendance: attendance recorded before the app starts (`-uiTestingAttendance`).
+    ///   - notifications: whether notifications are authorized (`-uiTestingNotifications denied`).
     init(
         now: @escaping () -> Date = { Date() },
         access: UITestAccess = .fromLaunchArguments(),
         fix: UITestFix? = .fromLaunchArguments(),
         worksites: [WorkLocation] = UITestWorksiteSeed.fromLaunchArguments(),
-        attendance: UITestAttendanceSeed? = .fromLaunchArguments()
+        attendance: UITestAttendanceSeed? = .fromLaunchArguments(),
+        notifications: Bool = UITestLaunchOptions.value(after: "-uiTestingNotifications") != "denied"
     ) {
         let store = InMemorySecureStore()
         secureStore = store
@@ -27,14 +29,15 @@ final class UITestAppContainer: AppContainer {
             secureStore: store,
             now: now,
             makeLocationAuthorizer: { UITestLocationAuthorizer(access: access) },
-            makeNotificationAuthorizer: { UITestNotificationAuthorizer() },
+            makeNotificationAuthorizer: { UITestNotificationAuthorizer(authorized: notifications) },
             makeLocationTracker: { UITestLocationTracker(fix: fix) },
             makeBackgroundSession: { UITestBackgroundLocationSession() },
             makeGeofenceRegistrar: { UITestGeofenceRegistrar() },
             makeProtectedDataSignal: { UITestProtectedDataSignal() },
             makeActivationSignal: { UITestActivationSignal() },
             makeAddressGeocoder: { UITestAddressGeocoder() },
-            makeAddressAutocomplete: { UITestAddressAutocomplete() }
+            makeAddressAutocomplete: { UITestAddressAutocomplete() },
+            makeClockNotifier: { UITestClockNotifier() }
         )
         worksites.forEach(base.workLocationRepository.registerWorkLocation)
         if attendance == .autoClockOut {
@@ -57,6 +60,17 @@ final class UITestAppContainer: AppContainer {
     /// The production store over the in-memory `SecureStore`, so a run starts at the default
     /// (reverse geocoding on) and nothing persists. No platform seam is involved, so there is no fake.
     var privacySettingsStore: any PrivacySettingsStore { base.privacySettingsStore }
+
+    var clockNotificationSettingsStore: any ClockNotificationSettingsStore { base.clockNotificationSettingsStore }
+    var clockNotifier: any ClockNotifier { base.clockNotifier }
+    var notificationAuthorizer: any NotificationAuthorizer { base.notificationAuthorizer }
+    var appDataEraser: any AppDataEraser { base.appDataEraser }
+
+    func installNotificationHandling() {
+        // The production delegate over the fake notifier: the real install path runs, but nothing is
+        // ever posted and no authorization is requested.
+        base.installNotificationHandling()
+    }
 
     func makeForegroundLocationCollector() -> any ForegroundLocationCollector {
         // The production collector over the fake tracker, so the real start and stop policy runs.

@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Launch arguments that script `UITestAppContainer`. Each is documented here and read nowhere else,
 /// so a UI test never meets the network, the real location, or an unseeded screen by accident.
@@ -8,6 +9,7 @@ import Foundation
 /// | `-uiTestingAccess <none\|whenInUse\|always\|denied>` | the starting location authorization (`UITestAccess`) |
 /// | `-uiTestingLocation <lat>,<lon>` | every location stream yields this one fix (`UITestFix`) |
 /// | `-uiTestingWorksite <1\|2>` | seeds that many worksites, the first active (`UITestWorksiteSeed`) |
+/// | `-uiTestingNotifications denied` | notifications are not authorized (`UITestNotificationAuthorizer`) |
 /// | `-uiTestingAttendance <autoClockOut>` | seeds an earlier automatic clock-out (`UITestAttendanceSeed`) |
 enum UITestLaunchOptions {
     /// The value after `name`, or nil when the argument or its value is absent.
@@ -34,19 +36,28 @@ struct UITestFix: Equatable {
 /// Worksites registered before the app starts, from `-uiTestingWorksite <count>`. The first is active.
 /// Both sit at the fixed fix used in the UI tests (37.7749, -122.4194), so they read as "inside".
 enum UITestWorksiteSeed {
-    static let first = try! WorkLocation( // Safe: constants that pass validation, UI-test seed only.
-        id: "uitest-hq", name: "Test HQ", address: "1 Test Plaza",
-        latitude: 37.7749, longitude: -122.4194, radiusMeters: 150
-    )
-    static let second = try! WorkLocation( // Safe: constants that pass validation, UI-test seed only.
-        id: "uitest-annex", name: "Test Annex", address: "2 Test Plaza",
-        latitude: 37.7749, longitude: -122.4194, radiusMeters: 50
-    )
+    private static let logger = AppLog.logger("UITestWorksiteSeed")
+
+    /// Nil, with a logged failure, if the constants were ever edited into an invalid worksite. A seed
+    /// that fails to build leaves the app empty and the UI test fails visibly, rather than crashing.
+    private static func seed(id: String, name: String, address: String, radiusMeters: Double) -> WorkLocation? {
+        do {
+            return try WorkLocation(
+                id: id, name: name, address: address, latitude: 37.7749, longitude: -122.4194, radiusMeters: radiusMeters
+            )
+        } catch {
+            logger.error("invalid UI-test worksite seed \(id, privacy: .public): \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    static let first = seed(id: "uitest-hq", name: "Test HQ", address: "1 Test Plaza", radiusMeters: 150)
+    static let second = seed(id: "uitest-annex", name: "Test Annex", address: "2 Test Plaza", radiusMeters: 50)
 
     static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> [WorkLocation] {
         switch UITestLaunchOptions.value(after: "-uiTestingWorksite", in: arguments) {
-        case "1": [first]
-        case "2": [first, second]
+        case "1": [first].compactMap { $0 }
+        case "2": [first, second].compactMap { $0 }
         default: []
         }
     }

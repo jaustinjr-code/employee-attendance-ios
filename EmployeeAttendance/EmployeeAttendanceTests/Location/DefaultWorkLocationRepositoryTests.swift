@@ -168,7 +168,9 @@ struct DefaultWorkLocationRepositoryTests {
         let original = try #require(store.rawData(forKey: key))
         store.setUnavailable(true, forKey: key)
         let signal = FakeProtectedDataSignal()
-        return (DefaultWorkLocationRepository(store: store, protectedData: signal), store, signal, original)
+        let repo = DefaultWorkLocationRepository(store: store)
+        signal.drive(repo)
+        return (repo, store, signal, original)
     }
 
     @Test func aRepositoryDoesNotOverwriteAnUnreadableEntry() throws {

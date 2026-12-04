@@ -2,8 +2,8 @@
 
 The worksite screens list the registered worksites, let the user pick the active one or remove
 one, and register a new worksite from the device's current position or from an address. They
-deliver parity rows W1, W2 (diverges until A5), W3, W5, W6 (the store and the gate), and W7, on
-top of the worksite model and repository (W4, W8, W9) described in
+deliver parity rows W1, W2, W3, W5, W6, and W7, on top of the worksite model and repository (W4,
+W8, W9) described in
 [storage-and-proximity.md](storage-and-proximity.md).
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
@@ -21,7 +21,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `UI/Worksites/RegistrationField+Presentation.swift`, `CaptureError+Presentation.swift`, `RadiusOption+Presentation.swift` | the copy for each field error, capture error, and radius preset |
 | `Location/Registration/AddressGeocoder.swift` | `AddressGeocoder` and `PlatformAddressGeocoder` (W5), `GeocodedPoint`, `AddressLookupError`, `AddressLookupFormatting`, `CancellableLookup` |
 | `Location/Registration/AddressAutocomplete.swift` | `AddressAutocomplete` and `MapKitAddressAutocomplete` (W7), `AddressSearchBias`, `AddressSuggestion` |
-| `Settings/PrivacySettingsStore.swift` | `PrivacySettingsStore` and `DefaultPrivacySettingsStore` (W6) |
+| `Settings/PrivacySettingsStore.swift` | `PrivacySettingsStore`, `PrivacySettingsDefaults`, and `DefaultPrivacySettingsStore` (W6). The settings screen writes it ([settings-and-notifications.md](settings-and-notifications.md#the-settings-screen)) |
 | `App/LazyViewModelHost.swift` | builds one view model per pushed screen |
 | `App/UITestAddressSeams.swift` | `UITestAddressGeocoder` and `UITestAddressAutocomplete` |
 
@@ -61,16 +61,20 @@ list asks first (W2). The alert names both worksites.
 1. `onSetActive(id:)` sees `uiState.activeClockedIn` and stores a `PendingSwitch` with the target id
    and both names.
 2. Confirm calls `onConfirmSwitchActive(id:)`. If the current active worksite is still clocked in,
-   it records `recordClockOut(locationId:source: .manual)` for it, then calls
-   `setActiveWorkLocation(id:)`. Both calls are synchronous, so nothing interleaves.
+   it records `recordClockOut(locationId:source: .manual)` for it, queues a "Clocked out at X"
+   notification for that worksite, then calls `setActiveWorkLocation(id:)`. The record and the
+   switch are synchronous, so nothing interleaves.
 3. Cancel calls `onDismissSwitch()` and nothing changes.
 
 The pending switch is dropped on its own when the user is no longer clocked in, when the target is
 removed, or when the target became active by another path.
 
-Android also posts a clock-out notification on this switch. iOS records the clock-out and posts
-nothing, because `ClockNotifier` (parity A5) does not exist yet. This is an accepted divergence
-until A5 lands.
+The notification matches Android: `ClockNotifier.post` with `.recorded(withUndo: false)`, so it
+carries no action, and a payload with source `manual`. The post runs in `notifyTask`, which captures
+no `self` and is deliberately not cancelled when the screen goes away, so closing the list does not
+drop the notification for a clock-out that was recorded. The notifier never requests authorization. When notifications are off
+it posts nothing and the clock-out stands
+([settings-and-notifications.md](settings-and-notifications.md#notification-categories-and-actions)).
 
 ---
 
@@ -158,8 +162,8 @@ capture time, not at construction. A failed reverse lookup is not an error: the 
 coordinates with no address. `DefaultPrivacySettingsStore` stores the flag through `SecureStore`
 under `privacy_settings`, defaulting to `true` as on Android. Its re-seed rule after a locked
 launch is in
-[ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-one-degraded-persistence-helper-and-a-fifth-store).
-No screen writes the flag yet. The settings toggle is S2 (Planned).
+[ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-04-one-reseeder-in-a-fixed-order-and-settings-over-degradedsetting).
+The settings screen's toggle (S2) writes the flag, and the next capture reads it.
 
 ---
 
@@ -181,7 +185,8 @@ position:
 3. Otherwise no bias.
 
 The one-shot fix uses the same first-fix stream and 15 s timeout as current-location capture. It
-is cancelled on a mode change and when the screen disappears.
+is cancelled on a mode change and when the screen disappears. A mode change that cancels it before
+it cached a fix also resets `biasRequested`, so the next query asks for the fix again.
 
 ---
 
@@ -199,7 +204,7 @@ in [testing.md](../playbooks/testing.md#ui-tests). The ones this feature uses:
 
 | Argument | Effect here |
 | --- | --- |
-| `-uiTestingWorksite 1` or `2` | seeds Test HQ (active) and, with `2`, Test Annex, both at 37.7749, -122.4194 |
+| `-uiTestingWorksite 1` or `2` | seeds Test HQ (active) and, with `2`, Test Annex, both at 37.7749, -122.4194. With the default fix the user arrives at Test HQ at launch and is clocked in automatically, so the list and switch tests launch with `withFix: false` and drive the clock by hand |
 | `-uiTestingLocation 37.7749,-122.4194` | every location stream yields that fix, so a current-location capture succeeds at once. `UITestSupport.launch` passes it unless `withFix: false` |
 | `-uiTestingAccess none` | the form starts in address mode |
 
@@ -208,10 +213,15 @@ containing "nowhere", which finds nothing, and reverse-geocodes every point to "
 `UITestAddressAutocomplete` publishes one suggestion, "Test Plaza", for any query of 3 or more
 characters.
 
+The tests find the registration form's mode picker by its identifier, `worksite.registration.mode`
+(`app.segmentedControls[ID.modePicker]`), and tap its second segment for address mode, so they do
+not depend on the segment's visible text. The switch alert's buttons are queried by identifier too
+(`app.alerts.buttons[ID.switchConfirm]`).
+
 | Test | Covers |
 | --- | --- |
-| `EmployeeAttendanceTests/UI/WorksitesViewModelTests.swift` | the list and active marker, set active, remove and fallback, the switch confirmation, its cancellation, and when a pending switch is dropped, release of the view model |
-| `EmployeeAttendanceTests/UI/WorksiteRegistrationViewModelTests.swift` | the starting mode, capture with its single stream, timeout, and failure, the reverse-geocode setting, find address, lookup errors, stale and cancelled results, the autocomplete bias and one-shot fix, suggestions, save and validation, cancellation on disappear, release |
+| `EmployeeAttendanceTests/UI/WorksitesViewModelTests.swift` | the list and active marker, set active, remove and fallback, the switch confirmation and its "Clocked out at X" notification, its cancellation, and when a pending switch is dropped, release of the view model |
+| `EmployeeAttendanceTests/UI/WorksiteRegistrationViewModelTests.swift` | the starting mode, capture with its single stream, timeout, and failure, the reverse-geocode setting, find address, lookup errors, stale and cancelled results, the autocomplete bias and one-shot fix (including one cancelled by a mode change and asked for again), suggestions, save and validation, cancellation on disappear, release |
 | `EmployeeAttendanceTests/Location/Registration/AddressLookupTests.swift` | address line formatting, error mapping, blank queries, the bias region, the 3-character minimum, `clear()`, unknown suggestions, no leak with a pending search |
 | `EmployeeAttendanceTests/Location/Registration/CancellableLookupTests.swift` | exactly-once delivery, failures, cancellation before and during a lookup, a callback after cancel |
 | `EmployeeAttendanceTests/Settings/PrivacySettingsStoreTests.swift` | the default, persistence, `clearAll()`, the degraded and re-seed paths |
@@ -237,8 +247,7 @@ them validated.
 
 | Id | Severity | Issue | Fix |
 | --- | --- | --- | --- |
-| New Minor | Minor | `WorksiteRegistrationViewModel.onCaptureModeChange(_:)` cancels `biasTask` (line 114) but leaves `biasRequested` true. A user who switches away from address mode and back before the one-shot fix arrives never gets a biased search again on that form | reset `biasRequested` when the bias task is cancelled before it finishes. Carried to work item 5 |
-| W2 | Divergence | The switch confirmation records the clock-out but posts no notification | post it through `ClockNotifier` when A5 lands |
+| W8 | Divergence, undecided | Re-registering an existing id replaces it in place, where Android moves it to the end of the list, so after a re-registration the two platforms can fall back to a different worksite ([parity W8](../architecture/android-parity.md#worksites-registration-and-management)) | decide whether to match Android or keep the iOS behavior |
 | N11 | Open | Instruments Leaks and the Memory Graph Debugger have not been run on these screens. The leak checks are weak-reference release tests in the unit suites | run the [leak checks](../playbooks/testing.md#leak-checks) on the list and the form |
 | Appearance | Open | Component appearance and the previews are unverified by automation | decide the screenshot tool ([testing.md](../playbooks/testing.md#open-decision-screenshot-tests)) |
 

@@ -20,7 +20,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `Location/Permission/LocationPermissionState.swift` | access level plus `isPrecise` and `requiresSettings`. `init(status:accuracy:)` is the only `CLAuthorizationStatus` mapping in the app |
 | `Location/Permission/LocationPermissionPrompt.swift` | `LocationPermissionPrompt` (`enableForeground`, `upgradeToAlways`) and the stored `LocationPermissionPromptState` (`dismissedPrompts`, `hasRequestedAlways`). The static `LocationPermissionPrompt.requiresSettings(for:permission:promptState:)` is the one copy of the Settings-only rule |
 | `Location/Permission/LocationAuthorizer.swift` | seam over `CLLocationManager`, with `CoreLocationAuthorizer`. Its delegate pushes changes through `onChange` |
-| `Location/Permission/NotificationAuthorizer.swift` | seam over `UNUserNotificationCenter`, with `UserNotificationAuthorizer` |
+| `Location/Permission/NotificationAuthorizer.swift` | seam over `UNUserNotificationCenter`, with `UserNotificationAuthorizer`. `requestAuthorization()` is called only from the permission flow (P7). `isAuthorized()` is read-only, and the settings screen uses it |
 | `Location/Permission/LocationPermissionRepository.swift` | `LocationPermissionRepository` and `DefaultLocationPermissionRepository`, the single source of truth. `requiresSettings(for:)` and `requestWhenInUse()` apply the shared rule from `LocationPermissionPrompt.swift`, and `FakeLocationPermissionRepository` calls the same function |
 | `UI/Location/LocationPermissionUiState.swift` | `computePrompt`, the dialog choice, and `LocationPermissionConfirmOutcome` |
 | `UI/Location/LocationPermissionViewModel.swift` | turns taps into repository calls. Created once in `RootView` |
@@ -32,7 +32,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
 The repository is wired in `DI/AppContainer.swift` through the `makeLocationAuthorizer` and
 `makeNotificationAuthorizer` factory parameters, which is how `UITestAppContainer` substitutes the
-fakes. It also receives the container's `ProtectedDataSignal`. The purpose strings are build settings in `project.pbxproj`, see
+fakes. `ProtectedDataReseeder` re-seeds it after a locked launch. The purpose strings are build settings in `project.pbxproj`, see
 [Changing the purpose strings](#changing-the-purpose-strings).
 
 ---
@@ -158,8 +158,13 @@ UI tests pick the starting authorization with `-uiTestingAccess`:
 | `denied` | `requiresSettings` | is ignored. The sheet offers Open Settings |
 
 The argument and the container wiring are described in
-[testing.md](../playbooks/testing.md#ui-tests). The sheet is a sheet and not an `.alert` because
-XCUITest cannot see accessibility identifiers on alert buttons. Query `location.permission.confirm`,
+[testing.md](../playbooks/testing.md#ui-tests). The rationale is a sheet and not an `.alert`: it
+carries an icon, a header, and a message in a `ScrollView`, so long copy scrolls at accessibility
+text sizes, and `interactiveDismissDisabled` leaves its two buttons as the only exits. The other
+reason first given for the sheet, and still in the `LocationPermissionDialogView` doc comment, was
+that XCUITest cannot see accessibility identifiers on alert buttons. That is wrong: XCUITest finds
+identifiers on SwiftUI `.alert` buttons, and `WorksitesUITests` and `SettingsUITests` query
+`app.alerts.buttons[...]` by identifier and pass. Query `location.permission.confirm`,
 `location.permission.dismiss`, `location.setupChip`, and `location.addWorksiteChip`. Once access is
 granted with no worksite the home screen shows `AddWorksiteChip`, so the suite reads the granted
 states from that chip, and tells While Using from Always by the detail screen's map
@@ -193,4 +198,5 @@ change.
 
 | Severity | Issue | Fix |
 | --- | --- | --- |
-| Minor | Light-mode `Theme.Palette.accentText` is about 4.6:1 on the 15% bordered fill behind "Maybe Later". That figure is computed by formula, not measured | check the contrast on a rendered screen |
+| Minor | Light-mode `Theme.Palette.accentText` is about 4.6:1 on the 15% bordered fill behind "Maybe Later". That figure is computed by formula, not measured. The settings screen's selected-preference icon and delete-result icon also use `accentText` | check the contrast on a rendered screen |
+| Minor | The `LocationPermissionDialogView` doc comment still says an alert's buttons cannot carry accessibility identifiers, which the UI suites disprove | correct the comment in the next code change to that file |

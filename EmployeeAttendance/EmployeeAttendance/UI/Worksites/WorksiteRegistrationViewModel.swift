@@ -111,6 +111,8 @@ final class WorksiteRegistrationViewModel {
     func onCaptureModeChange(_ mode: CaptureMode) {
         guard mode != uiState.captureMode else { return }
         cancelCapture()
+        // A bias fix cancelled before it cached anything must be asked for again by a later query.
+        if biasTask != nil, cachedBias == nil { biasRequested = false }
         biasTask?.cancel()
         biasTask = nil
         autocomplete.clear()

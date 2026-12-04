@@ -36,10 +36,12 @@ final class AppStartup {
         guard !hasRun else { return }
         hasRun = true
         logger.debug("run: \(self.launchTasks.count) launch, \(self.foregroundTasks.count) gated")
+        launchTasks.forEach { $0.prepare() } // Every subscription exists before any task can run.
         launchTasks.forEach(start)
         foregroundGate.onFirstForeground { [weak self] in
             guard let self else { return }
             logger.debug("app reached foreground; releasing gated startup work")
+            foregroundTasks.forEach { $0.prepare() }
             foregroundTasks.forEach(start)
         }
     }
