@@ -15,6 +15,14 @@ protocol AppContainer: AnyObject {
     var foregroundGate: any ForegroundGate { get }
     var locationStateRepository: any LocationStateRepository { get }
     var locationTracker: any LocationTracker { get }
+    var addressGeocoder: any AddressGeocoder { get }
+    var addressAutocomplete: any AddressAutocomplete { get }
+    var privacySettingsStore: any PrivacySettingsStore { get }
+
+    /// A new foreground collector over the container's tracker, location state, and proximity. Not a
+    /// singleton: `LocationViewModel` owns the one that runs, so exactly one collector exists per
+    /// app (parity N2). The producer rule that decides when it may run is `LocationProducer.select`.
+    func makeForegroundLocationCollector() -> any ForegroundLocationCollector
 
     /// Builds the startup policy for this graph. The `AppDelegate` calls `run()` on the result and
     /// keeps it alive for the life of the process.
@@ -32,6 +40,8 @@ final class DefaultAppContainer: AppContainer {
     private let makeForegroundGate: () -> any ForegroundGate
     private let makeProtectedDataSignal: () -> any ProtectedDataSignal
     private let makeActivationSignal: () -> any AppActivationSignal
+    private let makeAddressGeocoder: () -> any AddressGeocoder
+    private let makeAddressAutocomplete: () -> any AddressAutocomplete
 
     /// - Parameters:
     ///   - secureStore: persistence for every repository. Defaults to `ProtectedFileStore`.
@@ -51,6 +61,11 @@ final class DefaultAppContainer: AppContainer {
     ///     repository that can start degraded. `UITestAppContainer` passes one that never fires.
     ///   - makeActivationSignal: builds the "app became active" seam the location coordinator uses to
     ///     revalidate its background session.
+    ///   - makeAddressGeocoder: builds the forward and reverse geocoding seam, on first use. Defaults to
+    ///     MapKit and Core Location. `UITestAppContainer` passes a fake, so UI tests never hit the
+    ///     network.
+    ///   - makeAddressAutocomplete: builds the address autocomplete seam, on first use. Defaults to
+    ///     `MKLocalSearchCompleter`.
     init(
         secureStore: any SecureStore = ProtectedFileStore(),
         now: @escaping () -> Date = { Date() },
@@ -61,7 +76,9 @@ final class DefaultAppContainer: AppContainer {
         makeGeofenceRegistrar: @escaping () -> any GeofenceRegistrar = { RegionMonitor() },
         makeForegroundGate: @escaping () -> any ForegroundGate = { UIApplicationForegroundGate() },
         makeProtectedDataSignal: @escaping () -> any ProtectedDataSignal = { UIApplicationProtectedDataSignal() },
-        makeActivationSignal: @escaping () -> any AppActivationSignal = { UIApplicationActivationSignal() }
+        makeActivationSignal: @escaping () -> any AppActivationSignal = { UIApplicationActivationSignal() },
+        makeAddressGeocoder: @escaping () -> any AddressGeocoder = { PlatformAddressGeocoder() },
+        makeAddressAutocomplete: @escaping () -> any AddressAutocomplete = { MapKitAddressAutocomplete() }
     ) {
         self.secureStore = secureStore
         self.now = now
@@ -73,6 +90,8 @@ final class DefaultAppContainer: AppContainer {
         self.makeForegroundGate = makeForegroundGate
         self.makeProtectedDataSignal = makeProtectedDataSignal
         self.makeActivationSignal = makeActivationSignal
+        self.makeAddressGeocoder = makeAddressGeocoder
+        self.makeAddressAutocomplete = makeAddressAutocomplete
     }
 
     let secureStore: any SecureStore
@@ -109,6 +128,23 @@ final class DefaultAppContainer: AppContainer {
 
     lazy var locationTracker: any LocationTracker = makeLocationTracker()
 
+    lazy var addressGeocoder: any AddressGeocoder = makeAddressGeocoder()
+
+    lazy var addressAutocomplete: any AddressAutocomplete = makeAddressAutocomplete()
+
+    lazy var privacySettingsStore: any PrivacySettingsStore = DefaultPrivacySettingsStore(
+        store: secureStore,
+        protectedData: protectedDataSignal
+    )
+
+    func makeForegroundLocationCollector() -> any ForegroundLocationCollector {
+        DefaultForegroundLocationCollector(
+            tracker: locationTracker,
+            locationState: locationStateRepository,
+            proximity: proximityRepository.proximity
+        )
+    }
+
     /// The sole owner of the single monitored region (G8). Private, so no view model can reach it.
     private lazy var geofenceRegistrar: any GeofenceRegistrar = makeGeofenceRegistrar()
 
@@ -133,7 +169,8 @@ final class DefaultAppContainer: AppContainer {
         locationState: locationStateRepository,
         proximityUpdater: proximityRepository,
         activation: makeActivationSignal(),
-        currentProximity: { [proximityRepository] in proximityRepository.currentProximity }
+        currentProximity: { [proximityRepository] in proximityRepository.currentProximity },
+        currentProximityTargetId: { [proximityRepository] in proximityRepository.currentProximityTargetId }
     )
 
     func makeAppStartup() -> AppStartup {

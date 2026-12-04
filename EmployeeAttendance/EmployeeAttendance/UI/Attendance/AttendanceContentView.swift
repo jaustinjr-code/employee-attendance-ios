@@ -3,10 +3,11 @@ import SwiftUI
 /// The attendance home screen, stateless: it renders `uiState` and reports taps through closures.
 struct AttendanceContentView: View {
     let uiState: AttendanceUiState
-    /// The permission-driven part of the location control (F5). Item 3 replaces the chip-or-pill
-    /// choice with the location view model's state.
-    let locationAccess: LocationAccessLevel
+    /// Drives the one location control: setup chip or pill (F4).
+    let location: LocationUiState
     let onSetupLocation: () -> Void
+    let onLocationPillTap: () -> Void
+    let onAddWorksite: () -> Void
     let onClockIn: () -> Void
     let onClockOut: () -> Void
 
@@ -16,26 +17,63 @@ struct AttendanceContentView: View {
                 GreetingHeaderView(todayDateName: uiState.todayDateName)
                 ClockCardView(uiState: uiState, onClockIn: onClockIn, onClockOut: onClockOut)
                 locationControlSlot
+                if location.isApproximateOnly {
+                    LocationNoticeView(kind: .approximate)
+                }
             }
             .padding(Theme.Spacing.large)
         }
         .background(Theme.Palette.background)
     }
 
-    /// The single location control (setup chip or location pill, parity rows F4 to F6). Only the
-    /// setup chip exists so far, driven by the access level alone. The pill and the `isSetUp` choice
-    /// between them arrive with the location view model.
+    /// Exactly one location control (F4): the pill once location is set up (access granted and a
+    /// worksite registered), the add-worksite chip when access is granted but no worksite exists, and
+    /// the setup chip when access is not granted.
     @ViewBuilder
     private var locationControlSlot: some View {
-        LocationSetupChip(accessLevel: locationAccess, onTap: onSetupLocation)
+        if location.isSetUp, let worksite = location.activeWorkLocation {
+            LocationPill(
+                locationName: worksite.name,
+                proximity: location.proximity,
+                distanceMeters: location.distanceMeters,
+                onTap: onLocationPillTap
+            )
+        } else if location.isGranted {
+            AddWorksiteChip(onTap: onAddWorksite)
+        } else {
+            LocationSetupChip(accessLevel: location.accessLevel, onTap: onSetupLocation)
+        }
     }
 }
 
+#if DEBUG
 #Preview("Light") {
-    AttendanceContentView(uiState: .previewClockedIn, locationAccess: .none, onSetupLocation: {}, onClockIn: {}, onClockOut: {})
+    AttendanceContentView(
+        uiState: .previewClockedIn, location: .previewNotGranted,
+        onSetupLocation: {}, onLocationPillTap: {}, onAddWorksite: {}, onClockIn: {}, onClockOut: {}
+    )
 }
 
 #Preview("Dark") {
-    AttendanceContentView(uiState: .previewClockedOut, locationAccess: .always, onSetupLocation: {}, onClockIn: {}, onClockOut: {})
-        .preferredColorScheme(.dark)
+    AttendanceContentView(
+        uiState: .previewClockedOut, location: .previewNoWorksite,
+        onSetupLocation: {}, onLocationPillTap: {}, onAddWorksite: {}, onClockIn: {}, onClockOut: {}
+    )
+    .preferredColorScheme(.dark)
 }
+
+#Preview("Light, pill") {
+    AttendanceContentView(
+        uiState: .previewClockedIn, location: .previewAlways,
+        onSetupLocation: {}, onLocationPillTap: {}, onAddWorksite: {}, onClockIn: {}, onClockOut: {}
+    )
+}
+
+#Preview("Dark, pill, approximate") {
+    AttendanceContentView(
+        uiState: .previewIdle, location: .previewWhenInUse,
+        onSetupLocation: {}, onLocationPillTap: {}, onAddWorksite: {}, onClockIn: {}, onClockOut: {}
+    )
+    .preferredColorScheme(.dark)
+}
+#endif

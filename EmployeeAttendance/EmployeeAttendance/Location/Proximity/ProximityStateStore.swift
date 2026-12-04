@@ -27,6 +27,11 @@ protocol ProximityStateStore: AnyObject {
     /// readable now, re-enables saving and returns what is on disk. Returns `nil` when the store was
     /// never degraded or is still unreadable. Called when protected data becomes available.
     func recoverIfDegraded() -> PersistedProximity?
+
+    /// Whether the store was found unreadable and has not recovered, so `save` is being skipped. Only
+    /// the construction-time reads can set it, so a repository checks it once after seeding and
+    /// subscribes to `ProtectedDataSignal` only if it is true (M8).
+    var isDegraded: Bool { get }
 }
 
 /// `ProximityStateStore` over a `SecureStore`.
@@ -62,6 +67,8 @@ final class SecureProximityStateStore: ProximityStateStore {
         guard canPersist else { return }
         store.save(Stored(state: state, targetId: targetId), forKey: Self.key)
     }
+
+    var isDegraded: Bool { !canPersist }
 
     func recoverIfDegraded() -> PersistedProximity? {
         guard !canPersist else { return nil }

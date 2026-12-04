@@ -13,16 +13,25 @@ struct RootView: View {
 
     @MainActor
     private final class ViewModels {
-        private let container: AppContainer
+        let container: AppContainer
         init(container: AppContainer) { self.container = container }
         lazy var attendance = AttendanceViewModel.make(container)
+        /// One instance shared by the attendance and detail destinations (overview section 5): the one
+        /// foreground collector lives here.
+        lazy var location = LocationViewModel.make(container)
         /// One instance shared by every destination (overview section 5).
         lazy var locationPermission = LocationPermissionViewModel.make(container)
     }
 
     var body: some View {
         NavigationStack(path: $path) {
-            AttendanceView(viewModel: viewModels.attendance, permissionViewModel: viewModels.locationPermission)
+            AttendanceView(
+                viewModel: viewModels.attendance,
+                locationViewModel: viewModels.location,
+                permissionViewModel: viewModels.locationPermission,
+                onLocationPillTap: { path.append(.locationDetail) },
+                onAddWorksite: { path.append(.worksiteRegistration) }
+            )
                 .navigationTitle(Text(LocalizedStringResource("attendance.title")))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -35,7 +44,14 @@ struct RootView: View {
                         .frame(minWidth: Theme.Size.minTapTarget, minHeight: Theme.Size.minTapTarget)
                         .accessibilityIdentifier(AccessibilityID.Main.profileButton)
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button {
+                            path.append(.worksites)
+                        } label: {
+                            Label(LocalizedStringResource("main.worksitesButton.label"), systemImage: "mappin.and.ellipse")
+                        }
+                        .frame(minWidth: Theme.Size.minTapTarget, minHeight: Theme.Size.minTapTarget)
+                        .accessibilityIdentifier(AccessibilityID.Main.worksitesButton)
                         Button {
                             path.append(.settings)
                         } label: {
@@ -49,6 +65,19 @@ struct RootView: View {
                     switch route {
                     case .settings:
                         SettingsView()
+                    case .locationDetail:
+                        LocationDetailView(
+                            viewModel: viewModels.location,
+                            onManageWorksites: { path.append(.worksites) }
+                        )
+                    case .worksites:
+                        LazyViewModelHost(make: { WorksitesViewModel.make(viewModels.container) }) { viewModel in
+                            WorksitesView(viewModel: viewModel, onAdd: { path.append(.worksiteRegistration) })
+                        }
+                    case .worksiteRegistration:
+                        LazyViewModelHost(make: { WorksiteRegistrationViewModel.make(viewModels.container) }) { viewModel in
+                            WorksiteRegistrationView(viewModel: viewModel, onSaved: { _ = path.popLast() })
+                        }
                     }
                 }
         }

@@ -21,8 +21,17 @@ struct LocationFeatureCoordinatorTests {
         let coordinator: LocationFeatureCoordinator
         private var task: Task<Void, Never>?
 
-        init(permission: LocationPermissionState, active: WorkLocation?, known: ProximityState = .unknown) {
+        /// - Parameters:
+        ///   - known: the proximity state the app already holds.
+        ///   - knownTargetId: the target that state belongs to. Defaults to the active worksite.
+        init(
+            permission: LocationPermissionState,
+            active: WorkLocation?,
+            known: ProximityState = .unknown,
+            knownTargetId: String? = nil
+        ) {
             let known = known
+            let knownTargetId = knownTargetId ?? active?.id
             self.permission = FakeLocationPermissionRepository(permission: permission)
             if let active { workLocations.registerWorkLocation(active) }
             let controller = LocationTrackingController(session: session, tracker: tracker, locationState: state)
@@ -34,7 +43,8 @@ struct LocationFeatureCoordinatorTests {
                 locationState: state,
                 proximityUpdater: proximity,
                 activation: activation,
-                currentProximity: { known }
+                currentProximity: { known },
+                currentProximityTargetId: { knownTargetId }
             )
         }
 
@@ -259,6 +269,51 @@ struct LocationFeatureCoordinatorTests {
 
         #expect(await settle { h.registrar.registered?.id == "depot" })
         #expect(h.registrar.registeredProximity == [.inside, .unknown])
+        await h.stop()
+    }
+
+    @Test func theFirstRegistrationOfARunIsSeededUnknownWhenTheStateBelongsToAnotherTarget() async throws {
+        // Minor 1 and 6: the persisted `inside` was committed for "old-site", which is no longer active.
+        let h = Harness(permission: always, active: try site("office"), known: .inside, knownTargetId: "old-site")
+        h.start()
+
+        #expect(await settle { h.registrar.registered?.id == "office" })
+        #expect(h.registrar.registeredProximity == [.unknown])
+        await h.stop()
+    }
+
+    @Test func noRecordedTargetSeedsUnknown() async throws {
+        let h = Harness(permission: always, active: try site("office"), known: .outside)
+        let noTarget = LocationFeatureCoordinator(
+            permissionRepository: h.permission,
+            workLocationRepository: h.workLocations,
+            trackingController: LocationTrackingController(session: h.session, tracker: h.tracker, locationState: h.state),
+            registrar: h.registrar,
+            locationState: h.state,
+            proximityUpdater: h.proximity,
+            activation: h.activation,
+            currentProximity: { .outside },
+            currentProximityTargetId: { nil } // No target recorded.
+        )
+        let task = Task { try? await noTarget.run() }
+
+        #expect(await settle { h.registrar.registered?.id == "office" })
+        #expect(h.registrar.registeredProximity == [.unknown]) // No target id to match.
+        task.cancel()
+        await task.value
+    }
+
+    @Test func anActivationAfterAPermissionDropButBeforeTheReconcileDoesNoWork() async throws {
+        let h = Harness(permission: always, active: try site("office"))
+        h.start()
+        #expect(await settle { h.session.isRunning })
+        #expect(h.session.startCount == 1)
+
+        h.permission.setPermission(whenInUse) // The reconcile for this has not run yet.
+        h.activation.activate()
+
+        #expect(h.session.startCount == 1) // A stale producer must not replace the session (Minor 4).
+        #expect(await settle { !h.session.isRunning })
         await h.stop()
     }
 

@@ -6,8 +6,17 @@ import Foundation
 @MainActor final class FakeProtectedDataSignal: ProtectedDataSignal {
     private let subject = PassthroughSubject<Void, Never>()
 
-    var protectedDataAvailable: AnyPublisher<Void, Never> { subject.eraseToAnyPublisher() }
+    /// How many subscriptions are live right now. A repository must hold one only while degraded (M8).
+    private(set) var activeSubscriptionCount = 0
 
-    /// Number of live subscribers is not observable on a subject, so tests assert behavior instead.
+    var protectedDataAvailable: AnyPublisher<Void, Never> {
+        subject
+            .handleEvents(
+                receiveSubscription: { [weak self] _ in self?.activeSubscriptionCount += 1 },
+                receiveCancel: { [weak self] in self?.activeSubscriptionCount -= 1 }
+            )
+            .eraseToAnyPublisher()
+    }
+
     func fire() { subject.send() }
 }

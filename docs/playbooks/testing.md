@@ -34,6 +34,18 @@ open build/results/EmployeeAttendanceUITests.xcresult
 If a layer could not run (no simulator runtime installed, for example), say which layer and why.
 A green unit run alone does not validate a change that touches UI or Core Location.
 
+Run the gate alone. When two `xcodebuild` runs share one simulator, the UI layer can fail with
+"signal term" and a test runner that never bootstraps, which is not a test failure. Shut every
+simulator down first, then run the gate with nothing else building:
+
+```bash
+xcrun simctl shutdown all
+```
+
+```bash
+scripts/validate.sh
+```
+
 ---
 
 ## Which test goes where
@@ -46,7 +58,8 @@ A green unit run alone does not validate a change that touches UI or Core Locati
 | Coordination (`LocationFeatureCoordinator`, `LocationTrackingController`, `GeofenceEventRelay`) | Swift Testing, `@MainActor` suite, fake seams, `settle` and `quiesce` instead of sleeps | `EmployeeAttendanceTests` |
 | Launch versus foreground placement of startup tasks | Swift Testing over a real `DefaultAppContainer` with fake seams passed through its `make<Seam>` parameters and a `FakeForegroundGate` (`Coordination/AppGraphStartupPlacementTests.swift`) | `EmployeeAttendanceTests` |
 | `ProtectedFileStore` persistence and file protection attributes | Swift Testing against a temporary directory. `onDiskFileHasTheProtectionClass` runs only on a device and shows as skipped on the simulator, which does not report a protection class. The simulator-safe guard is the `writeOptions` and `directoryAttributes` constant tests | `EmployeeAttendanceTests` |
-| A screen's behavior (what shows, what a tap does, navigation) | XCUITest with `-uiTesting` | `EmployeeAttendanceUITests` |
+| Geocoding and autocomplete platform edges (`PlatformAddressGeocoder`, `MapKitAddressAutocomplete`) | Swift Testing for the pure helpers (`AddressLookupFormatting`, `CancellableLookup`) and the paths that need no network. Real results are checked by hand ([worksites.md](../features/worksites.md#what-the-simulator-cannot-verify)) | `EmployeeAttendanceTests` |
+| A screen's behavior (what shows, what a tap does, navigation) | XCUITest through `UITestSupport.launch` | `EmployeeAttendanceUITests` |
 | A screen's appearance | screenshot test, **tool not chosen yet** (see open decision below) | |
 | Live content (the ticking clock) | behavior only, never a screenshot | `EmployeeAttendanceUITests` |
 | Bug fix | a failing regression test first, then the fix, then revert the fix to confirm the test fails, then restore | wherever the bug lives |
@@ -65,10 +78,7 @@ authorization. Put those behind a seam and fake them.
   for UI tests only.
 - Mark suites that touch view models or repositories `@MainActor`.
 - Fakes live in `EmployeeAttendanceTests/Fakes/` and are named `Fake<Protocol>`. Reuse an existing
-  fake before writing one. Three fakes break the folder rule today:
-  `Geofence/FakeGeofenceRegistrar.swift`, `Coordination/FakeAppActivationSignal.swift`, and
-  `Coordination/FakeProximityUpdater.swift`. The rule stands. Move them into `Fakes/` when you next
-  touch them.
+  fake before writing one.
 - Never sleep for time. Inject a clock (`any Clock<Duration>`) or a `now: () -> Date` closure.
   To wait for asynchronous work, use the helpers in `EmployeeAttendanceTests/Coordination/Settle.swift`.
   `settle { condition }` yields to the main actor until the condition holds and returns whether it
@@ -92,49 +102,80 @@ authorization. Put those behind a seam and fake them.
 | `FakeLocationTracker` | `Fakes/` | push fixes with `emit(_:)`, end a stream with `finish()`, and read `requestedConfigs`, `openStreamCount`, and `maxOpenStreamCount` |
 | `FakeBackgroundLocationSession` | `Fakes/` | confirm with `confirm()` or suspend with `suspend()`, and read `startCount`, `stopCount`, and `isRunning` |
 | `FakeLocationStateRepository` | `Fakes/` | record published fixes and status changes |
-| `FakeForegroundLocationCollector` | `Fakes/` | stand in for the collector. No suite uses it yet. It is ready for `LocationViewModel` |
-| `FakeProtectedDataSignal` | `Fakes/` | trigger a re-seed with `fire()` |
-| `FakeGeofenceRegistrar` | `Geofence/` | record `register` and `clear` calls, emit transitions, fail with `registerError`, and park a registration with `suspendsRegister` and `releaseRegister()` |
-| `FakeAppActivationSignal` | `Coordination/` | simulate an activation with `activate()` |
-| `FakeProximityUpdater` | `Coordination/` | record `onLocation(_:target:)` and `reset()` calls |
+| `FakeForegroundLocationCollector` | `Fakes/` | stand in for the collector in `LocationViewModelTests`, and read `startCount`, `stopCount`, and `isCollecting` |
+| `FakeProtectedDataSignal` | `Fakes/` | trigger a re-seed with `fire()`, and read `activeSubscriptionCount` to check that a store subscribes only while degraded |
+| `FakeProximityStateStore` | `Fakes/` | seed `state` and `targetId`, offer a `recoverable` value to the re-seed, read `saveCount`, and set `isDegraded` before building the repository to drive the subscription |
+| `FakeGeofenceRegistrar` | `Fakes/` | record `register` and `clear` calls, emit transitions, fail with `registerError`, and park a registration with `suspendsRegister` and `releaseRegister()` |
+| `FakeAppActivationSignal` | `Fakes/` | simulate an activation with `activate()` |
+| `FakeProximityUpdater` | `Fakes/` | record `onLocation(_:target:)` and `reset()` calls |
+
+### Fakes for worksites and settings
+
+| Fake | Lets a test |
+| --- | --- |
+| `FakeAddressGeocoder` | answer from `points` (by trimmed query) and `addresses` (by `key(latitude:longitude:)`), fail every call with `failure`, and read `geocodeQueries` and `reverseRequests` |
+| `FakeAddressAutocomplete` | publish suggestions with `emit(_:)`, resolve from `points` or fail with `resolveFailure`, toggle `isEnabled`, and read `queries` (with their bias), `clearCount`, and `resolved` |
+| `FakePrivacySettingsStore` | start with a chosen `reverseGeocodeEnabled`, and read `clearAllCount` |
+
+All three live in `Fakes/`.
 
 ---
 
 ## UI tests
 
 UI tests launch the app with `-uiTesting`. `AppDelegate` then builds `UITestAppContainer`, which
-wires the production graph over an `InMemorySecureStore`, so every launch starts with no worksites
-and no attendance. `AttendanceHomeUITests` is the reference suite.
+wires the production graph over an `InMemorySecureStore`, so every launch starts empty unless a
+launch argument seeds it. Launch through `UITestSupport.launch` in
+`EmployeeAttendanceUITests/UITestSupport.swift`. It always passes `-uiTesting`, the access level,
+and an English, US locale (`-AppleLanguages (en)`, `-AppleLocale en_US`), because the tests assert
+English labels and US units. Its parameters add the other arguments:
 
 ```swift
-let app = XCUIApplication()
-app.launchArguments = ["-uiTesting"]
-app.launch()
+let app = UITestSupport.launch(worksites: 2)
 ```
 
-| Argument | Effect | Status |
+```swift
+return UITestSupport.launch(access: access, worksites: worksites, withFix: false)
+```
+
+| Argument | `UITestSupport.launch` parameter | Effect |
 | --- | --- | --- |
-| `-uiTesting` | builds `UITestAppContainer` over an in-memory store. Startup runs the production launch and foreground tasks over UI-test location seams that never deliver anything | Built |
-| `-uiTestingAccess <none\|whenInUse\|always\|denied>` | sets the authorization `UITestLocationAuthorizer` starts with. Defaults to `always` when absent, so a test that is not about permission never meets a rationale dialog. `denied` ignores requests, as iOS does | Built |
+| `-uiTesting` | always passed | builds `UITestAppContainer` over an in-memory store. Startup runs the production launch and foreground tasks over the UI-test seams |
+| `-uiTestingAccess <none\|whenInUse\|always\|denied>` | `access`, default `"always"` | sets the authorization `UITestLocationAuthorizer` starts with. The app defaults to `always` when absent, so a test that is not about permission never meets a rationale dialog. `denied` ignores requests, as iOS does |
+| `-uiTestingLocation <lat>,<lon>` | `withFix`, default `true`, passes `37.7749,-122.4194` | every location stream yields that one fix as soon as it opens, then stays open |
+| `-uiTestingWorksite <1\|2>` | `worksites`, default `0` (omitted) | seeds Test HQ (active) and, with `2`, Test Annex, both at the fixed fix |
+| `-uiTestingAttendance autoClockOut` | `attendance`, default `nil` | seeds an automatic clock-in an hour before launch and an automatic clock-out 30 minutes after it, for the active worksite or the general timeclock |
 
-`UITestAppContainer` reads `-uiTestingAccess` through `UITestAccess.fromLaunchArguments()` and
-passes `UITestLocationAuthorizer` and `UITestNotificationAuthorizer` (in
-`App/UITestAuthorizers.swift`) into `DefaultAppContainer`. The fake authorizer answers a request
-synchronously the way a user who taps Allow would, so no system prompt ever appears.
-`LocationPermissionUITests` is the reference for permission flows:
+`App/UITestLaunchOptions.swift` parses every argument except `-uiTesting`, through
+`UITestLaunchOptions.value(after:in:)`, into `UITestAccess`, `UITestFix`, `UITestWorksiteSeed`, and
+`UITestAttendanceSeed`. `UITestAppContainer`'s initializer reads them as default parameter values.
+Add a new argument there, document it in the table in that file's doc comment, and add a parameter
+to `UITestSupport.launch`.
 
-```swift
-app.launchArguments = ["-uiTesting", "-uiTestingAccess", "denied"]
-```
+The fake authorizers (`UITestLocationAuthorizer`, `UITestNotificationAuthorizer`, in
+`App/UITestAuthorizers.swift`) answer a request synchronously the way a user who taps Allow would,
+so no system prompt ever appears. `LocationPermissionUITests` is the reference for permission
+flows.
 
 The location seams are UI-test fakes too, in `App/UITestLocationSeams.swift`:
 `UITestLocationTracker`, `UITestBackgroundLocationSession`, `UITestGeofenceRegistrar`,
-`UITestProtectedDataSignal`, and `UITestActivationSignal`. They never deliver a fix, a session
+`UITestProtectedDataSignal`, and `UITestActivationSignal`. They never deliver a session
 confirmation, a region event, or a signal, so a UI run never opens a `CLMonitor` or a background
-session. `UITestAppContainer.makeAppStartup()` forwards to the production one, so
-`GeofenceEventRelay` starts at launch and `LocationFeatureCoordinator` starts once the app is
-active, with production placement. A UI test that needs a fix or a region event changes these
-fakes first. Notification-delivery fakes join the same way when that feature lands.
+session. `UITestLocationTracker` delivers a fix only under `-uiTestingLocation`.
+`App/UITestAddressSeams.swift` holds `UITestAddressGeocoder` and `UITestAddressAutocomplete`, which
+answer from fixed values and never touch the network
+([worksites.md](../features/worksites.md#testing-the-worksite-screens)).
+`UITestAppContainer.makeAppStartup()` forwards to the production one, so `GeofenceEventRelay`
+starts at launch and `LocationFeatureCoordinator` starts once the app is active, with production
+placement. A UI test that needs a region event changes these fakes first. Notification-delivery
+fakes join the same way when that feature lands.
+
+| Suite | Reference for |
+| --- | --- |
+| `AttendanceHomeUITests` | the home screen and clock button |
+| `LocationPermissionUITests` | permission sheets and the setup chip |
+| `LocationHomeUITests` | the location control, the pill, and the detail screen |
+| `WorksitesUITests` | the worksite list, the switch alert, and registration |
 
 Query elements by accessibility identifier (`attendance.clockButton`), never by visible text,
 because text is localized. Identifiers are defined once in `AccessibilityID.swift` in the app

@@ -11,10 +11,7 @@ enum UITestAccess: String {
     /// The launch argument `-uiTestingAccess <value>`, or `always` when absent so tests that are not
     /// about permission never meet a rationale dialog.
     static func fromLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> UITestAccess {
-        guard let index = arguments.firstIndex(of: "-uiTestingAccess"),
-              arguments.indices.contains(index + 1),
-              let access = UITestAccess(rawValue: arguments[index + 1]) else { return .always }
-        return access
+        UITestLaunchOptions.value(after: "-uiTestingAccess", in: arguments).flatMap(UITestAccess.init(rawValue:)) ?? .always
     }
 
     var state: LocationPermissionState {

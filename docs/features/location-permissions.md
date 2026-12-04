@@ -3,9 +3,10 @@
 The permission flow reads the app's location authorization, shows a rationale sheet before any
 system prompt, and asks the system only when the user taps that sheet's confirm button. It
 delivers parity rows P1 to P5, P7, P8, N9, and F5, with P6 built but partly divergent. The grant
-is read by the setup chip and by `LocationFeatureCoordinator`, which picks the location producer and
-registers the region from it ([location-tracking.md](location-tracking.md)). The location pill is
-not built.
+is read by `LocationViewModel`, which picks the home screen's location control and runs the
+foreground producer ([attendance-home.md](attendance-home.md#the-location-control)), and by
+`LocationFeatureCoordinator`, which picks the background producer and registers the region from it
+([location-tracking.md](location-tracking.md)).
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
@@ -25,7 +26,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `UI/Location/LocationPermissionViewModel.swift` | turns taps into repository calls. Created once in `RootView` |
 | `UI/Location/LocationPermissionHost.swift` | view modifier applied once in `RootView`. Presents the sheet, refreshes on `.active`, and is the only caller of the Settings URL |
 | `UI/Location/LocationPermissionDialogs.swift`, `LocationPermissionDialogView.swift`, `LocationPermissionDialogContent.swift` | the sheet, its stateless body, and the copy chosen for each prompt and the Settings path |
-| `UI/Location/LocationSetupChip.swift` | the chip in the home screen's location slot (F5) |
+| `UI/Location/LocationSetupChip.swift` | the chip the home screen shows while access is not granted (F5). It is one of three controls in that slot. Its `.whenInUse` and `.always` branches are kept for component parity with Android and are not reachable from the home screen ([details](attendance-home.md#the-location-control)) |
 | `App/UITestAuthorizers.swift` | `UITestAccess` and the fake authorizers used under `-uiTesting` |
 | `Resources/PrivacyInfo.xcprivacy` | privacy manifest (N9) |
 
@@ -99,7 +100,7 @@ dismissed, so the upgrade sheet follows.
 | Call | Effect on stored state |
 | --- | --- |
 | `dismissPrompt(_:)` | adds the prompt to `dismissedPrompts` |
-| `clearDismissedPrompts()` | empties `dismissedPrompts`. Called by `onSetupRequested()` when the user taps the chip, so the right prompt surfaces again |
+| `clearDismissedPrompts()` | empties `dismissedPrompts`. Called by `onSetupRequested()` when the user taps the setup chip, so the right prompt surfaces again |
 | `requestAlways()` | sets `hasRequestedAlways` before asking |
 | `clearAll()` | empties `dismissedPrompts` and keeps `hasRequestedAlways`, because the system will not show the Always prompt again however much app data is deleted |
 
@@ -108,8 +109,9 @@ Settings while the app was terminated shows correctly on the next launch. A stor
 earlier development build that still carries a denial field decodes, and the field is ignored. This
 is the partial divergence on parity P6.
 
-When the stored value cannot be read, the repository runs in memory and stops writing that key, as
-every repository does ([storage-and-proximity.md](storage-and-proximity.md#adding-a-persisted-repository)).
+When the stored value cannot be read, the repository runs in memory and stops writing that key,
+through `DegradedPersistence` as every persisted store does
+([storage-and-proximity.md](storage-and-proximity.md#adding-a-persisted-repository)).
 When protected data becomes available it re-seeds: dismissals are merged as a union and
 `hasRequestedAlways` is kept if either side has it
 ([ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-re-seeding-when-protected-data-becomes-available)).
@@ -158,15 +160,18 @@ UI tests pick the starting authorization with `-uiTestingAccess`:
 The argument and the container wiring are described in
 [testing.md](../playbooks/testing.md#ui-tests). The sheet is a sheet and not an `.alert` because
 XCUITest cannot see accessibility identifiers on alert buttons. Query `location.permission.confirm`,
-`location.permission.dismiss`, and `location.setupChip`. Do not tap Open Settings in a UI test: it
-leaves the app.
+`location.permission.dismiss`, `location.setupChip`, and `location.addWorksiteChip`. Once access is
+granted with no worksite the home screen shows `AddWorksiteChip`, so the suite reads the granted
+states from that chip, and tells While Using from Always by the detail screen's map
+(`location.detail.map`) or locked notice (`location.detail.mapLocked`) with `-uiTestingWorksite 1`.
+Do not tap Open Settings in a UI test: it leaves the app.
 
 | Test | Covers |
 | --- | --- |
 | `EmployeeAttendanceTests/Location/Permission/LocationAccessLevelTests.swift` | the access ladder, the `CLAuthorizationStatus` mapping, denied and restricted needing Settings |
 | `EmployeeAttendanceTests/Location/Permission/DefaultLocationPermissionRepositoryTests.swift` | no request on init, refresh, or push. Asking Always once across relaunch. Dismissal persistence. The shared Settings-only rule, as a parameterized test, and `requestWhenInUse()` going through it. `clearAll()`, including while degraded. Old blobs. Unavailable and corrupt stores. The re-seed merge |
 | `EmployeeAttendanceTests/UI/LocationPermissionViewModelTests.swift` | `computePrompt`, the Settings path, confirm outcomes, the notification request, refresh on active, release of the view model |
-| `EmployeeAttendanceUITests/LocationPermissionUITests.swift` | chip labels per access level, Maybe Later, chip tap resurfacing the sheet, enable then upgrade, the denied path |
+| `EmployeeAttendanceUITests/LocationPermissionUITests.swift` | the home control per access level (Set Up Location at `none`, Add Worksite once granted), Maybe Later, chip tap resurfacing the sheet, enable then upgrade (checked through the detail screen's map), the denied path |
 
 ---
 

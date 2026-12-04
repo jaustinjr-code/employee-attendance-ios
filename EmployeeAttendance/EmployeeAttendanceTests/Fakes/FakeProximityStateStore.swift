@@ -18,8 +18,12 @@ import Foundation
     var recoverable: PersistedProximity?
     private(set) var saveCount = 0
 
+    /// Whether the store reports itself degraded at construction. Set before building the repository.
+    var isDegraded = false
+
     func recoverIfDegraded() -> PersistedProximity? {
         defer { recoverable = nil }
+        if recoverable != nil { isDegraded = false }
         return recoverable
     }
 

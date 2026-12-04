@@ -111,6 +111,138 @@
         }
       }
     },
+    "location.addWorksiteChip.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Worksite"
+          }
+        }
+      }
+    },
+    "location.detail.distance %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ from your work location"
+          }
+        }
+      }
+    },
+    "location.detail.lastClockIn %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last clocked in: %@"
+          }
+        }
+      }
+    },
+    "location.detail.lastClockOut %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last clocked out: %@"
+          }
+        }
+      }
+    },
+    "location.detail.manageWorksites": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Worksites"
+          }
+        }
+      }
+    },
+    "location.detail.map.accessibilityLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map preview of your work location"
+          }
+        }
+      }
+    },
+    "location.detail.mapLocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow location “Always” to see the map here."
+          }
+        }
+      }
+    },
+    "location.detail.noClockIn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No clock-ins recorded yet"
+          }
+        }
+      }
+    },
+    "location.detail.noLocation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No work location is set up yet."
+          }
+        }
+      }
+    },
+    "location.detail.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
+          }
+        }
+      }
+    },
+    "location.notice.approximate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approximate location only. Automatic clock-in may be unreliable. Turn on Precise Location for accuracy. You can still clock in and out manually."
+          }
+        }
+      }
+    },
+    "location.notice.degraded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limited location access: auto clock-in only works while the app is open."
+          }
+        }
+      }
+    },
     "location.permission.blocked.body": {
       "extractionState": "manual",
       "localizations": {
@@ -210,6 +342,28 @@
         }
       }
     },
+    "location.pill.detail %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "location.pill.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens location details"
+          }
+        }
+      }
+    },
     "location.setup.action": {
       "extractionState": "manual",
       "localizations": {
@@ -217,6 +371,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Set Up Location"
+          }
+        }
+      }
+    },
+    "location.status.inside": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’re at your work location"
+          }
+        }
+      }
+    },
+    "location.status.outside": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Away from your work location"
+          }
+        }
+      }
+    },
+    "location.status.unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking your location…"
+          }
+        }
+      }
+    },
+    "location.tracking.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location tracking is off"
+          }
+        }
+      }
+    },
+    "location.tracking.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracking your work location"
+          }
+        }
+      }
+    },
+    "location.tracking.whileAppOpen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracking while the app is open"
           }
         }
       }
@@ -243,6 +463,17 @@
         }
       }
     },
+    "main.worksitesButton.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Worksites"
+          }
+        }
+      }
+    },
     "settings.placeholder.body": {
       "extractionState": "manual",
       "localizations": {
@@ -261,6 +492,501 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings"
+          }
+        }
+      }
+    },
+    "worksites.add.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Worksite"
+          }
+        }
+      }
+    },
+    "worksites.address.find": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find Address"
+          }
+        }
+      }
+    },
+    "worksites.address.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap “Find Address” to set this as the worksite location."
+          }
+        }
+      }
+    },
+    "worksites.address.networkNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address search uses a network service to find matching places."
+          }
+        }
+      }
+    },
+    "worksites.capture.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture Current Location"
+          }
+        }
+      }
+    },
+    "worksites.confirmation.accuracy %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accurate to about ±%@. Tap “Capture Current Location” again to retry."
+          }
+        }
+      }
+    },
+    "worksites.confirmation.captured": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location captured"
+          }
+        }
+      }
+    },
+    "worksites.confirmation.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location set"
+          }
+        }
+      }
+    },
+    "worksites.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No worksites yet. Add one to enable hands-off clock in and out."
+          }
+        }
+      }
+    },
+    "worksites.error.addressLookupFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t look up that address. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "worksites.error.addressNotFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t find that address. Check it and try again."
+          }
+        }
+      }
+    },
+    "worksites.error.addressRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter an address."
+          }
+        }
+      }
+    },
+    "worksites.error.captureFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t get your current location. Try again or enter an address."
+          }
+        }
+      }
+    },
+    "worksites.error.captureTimeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location is taking too long. Move to an open area and try again."
+          }
+        }
+      }
+    },
+    "worksites.error.locationRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture the current location or find an address first."
+          }
+        }
+      }
+    },
+    "worksites.error.nameRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a name for this worksite."
+          }
+        }
+      }
+    },
+    "worksites.error.needsPermission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow location access on the attendance screen first to capture your current location."
+          }
+        }
+      }
+    },
+    "worksites.field.address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address"
+          }
+        }
+      }
+    },
+    "worksites.field.address.prompt": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Street, city"
+          }
+        }
+      }
+    },
+    "worksites.field.mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How should we set the location?"
+          }
+        }
+      }
+    },
+    "worksites.field.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "worksites.field.name.prompt": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downtown Office"
+          }
+        }
+      }
+    },
+    "worksites.field.radius": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trigger radius"
+          }
+        }
+      }
+    },
+    "worksites.mode.address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter an address"
+          }
+        }
+      }
+    },
+    "worksites.mode.current": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use current location"
+          }
+        }
+      }
+    },
+    "worksites.radius.default": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default"
+          }
+        }
+      }
+    },
+    "worksites.radius.distant": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distant"
+          }
+        }
+      }
+    },
+    "worksites.radius.helper.default %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balanced. Clocks you in within %@ of the site."
+          }
+        }
+      }
+    },
+    "worksites.radius.helper.distant %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wide net. Clocks you in anywhere within %@, great for large campuses."
+          }
+        }
+      }
+    },
+    "worksites.radius.helper.near %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snug fit. Clocks you in only within %@, right at the door."
+          }
+        }
+      }
+    },
+    "worksites.radius.near": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Near"
+          }
+        }
+      }
+    },
+    "worksites.registration.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Worksite"
+          }
+        }
+      }
+    },
+    "worksites.row.active": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active"
+          }
+        }
+      }
+    },
+    "worksites.row.radius %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radius %@"
+          }
+        }
+      }
+    },
+    "worksites.row.remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "worksites.row.setActive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Active"
+          }
+        }
+      }
+    },
+    "worksites.save.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Worksite"
+          }
+        }
+      }
+    },
+    "worksites.status.capturing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting your location…"
+          }
+        }
+      }
+    },
+    "worksites.status.geocoding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking up address…"
+          }
+        }
+      }
+    },
+    "worksites.suggestions.available %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions available: %lld"
+          }
+        }
+      }
+    },
+    "worksites.switch.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "worksites.switch.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch and Clock Out"
+          }
+        }
+      }
+    },
+    "worksites.switch.message %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’re clocked in at %1$@. Switching to %2$@ will clock you out of %1$@ right now. Continue?"
+          }
+        }
+      }
+    },
+    "worksites.switch.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Active Worksite?"
+          }
+        }
+      }
+    },
+    "worksites.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worksites"
           }
         }
       }

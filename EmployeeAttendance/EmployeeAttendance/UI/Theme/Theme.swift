@@ -8,6 +8,7 @@ enum Theme {
         static let small: CGFloat = 8
         static let medium: CGFloat = 16
         static let large: CGFloat = 20
+        static let tiny: CGFloat = 4
     }
 
     enum Radius {
@@ -17,6 +18,8 @@ enum Theme {
     enum Size {
         /// Minimum tap target, per the Human Interface Guidelines.
         static let minTapTarget: CGFloat = 44
+        /// Height of the worksite map preview on the detail screen.
+        static let mapHeight: CGFloat = 220
     }
 
     enum Palette {
@@ -42,6 +45,14 @@ enum Theme {
                 ? UIColor(red: 100 / 255, green: 170 / 255, blue: 1, alpha: 1)
                 : UIColor(red: 11 / 255, green: 87 / 255, blue: 208 / 255, alpha: 1)
         })
+        /// Error TEXT at >= 4.5:1 on the grouped background and the card, in both appearances (the
+        /// system red is about 3.6:1 on white). Light (179, 38, 30): 5.9:1 on the grouped background.
+        /// Dark (255, 140, 130): 7.6:1 on the card.
+        static let errorText = Color(UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 1, green: 140 / 255, blue: 130 / 255, alpha: 1)
+                : UIColor(red: 179 / 255, green: 38 / 255, blue: 30 / 255, alpha: 1)
+        })
     }
 
     enum Typography {
@@ -55,5 +66,11 @@ enum Theme {
         static let dialogTitle = Font.title2.bold()
         static let dialogBody = Font.body
         static let dialogIcon = Font.largeTitle
+        static let screenTitle = Font.title2.bold()
+        static let rowTitle = Font.headline
+        static let body = Font.body
+        static let caption = Font.footnote
+        static let pillName = Font.subheadline.weight(.semibold)
+        static let pillDetail = Font.caption
     }
 }

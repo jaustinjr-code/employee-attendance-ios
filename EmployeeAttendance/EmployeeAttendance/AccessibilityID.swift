@@ -4,6 +4,7 @@ enum AccessibilityID {
     enum Main {
         static let profileButton = "main.profileButton"
         static let settingsButton = "main.settingsButton"
+        static let worksitesButton = "main.worksitesButton"
     }
 
     enum Attendance {
@@ -19,6 +20,49 @@ enum AccessibilityID {
         static let permissionDialog = "location.permission.dialog"
         static let permissionConfirm = "location.permission.confirm"
         static let permissionDismiss = "location.permission.dismiss"
+        static let pill = "location.pill"
+        static let addWorksiteChip = "location.addWorksiteChip"
+        static let approximateNotice = "location.notice.approximate"
+        static let degradedNotice = "location.notice.degraded"
+        static let detailName = "location.detail.name"
+        static let detailEmpty = "location.detail.empty"
+        static let detailProximity = "location.detail.proximity"
+        static let detailDistance = "location.detail.distance"
+        static let detailTracking = "location.detail.tracking"
+        static let detailMap = "location.detail.map"
+        static let detailMapLocked = "location.detail.mapLocked"
+        static let detailLastClockIn = "location.detail.lastClockIn"
+        static let detailLastClockOut = "location.detail.lastClockOut"
+        static let detailManageWorksites = "location.detail.manageWorksites"
+    }
+
+    enum Worksites {
+        static let addButton = "worksites.addButton"
+        static let empty = "worksites.empty"
+        static let row = "worksites.row"
+        static let rowName = "worksites.row.name"
+        static let activeMarker = "worksites.row.activeMarker"
+        static let setActiveButton = "worksites.row.setActive"
+        static let removeButton = "worksites.row.remove"
+        static let switchConfirm = "worksites.switch.confirm"
+        static let switchCancel = "worksites.switch.cancel"
+    }
+
+    enum Registration {
+        static let nameField = "worksite.registration.name"
+        static let nameError = "worksite.registration.nameError"
+        static let radiusPicker = "worksite.registration.radius"
+        static let modePicker = "worksite.registration.mode"
+        static let captureButton = "worksite.registration.capture"
+        static let addressField = "worksite.registration.address"
+        static let addressError = "worksite.registration.addressError"
+        static let suggestion = "worksite.registration.suggestion"
+        static let findAddressButton = "worksite.registration.findAddress"
+        static let status = "worksite.registration.status"
+        static let confirmation = "worksite.registration.confirmation"
+        static let accuracy = "worksite.registration.accuracy"
+        static let locationError = "worksite.registration.locationError"
+        static let saveButton = "worksite.registration.save"
     }
 
     enum Settings {

@@ -3,18 +3,23 @@ import SwiftUI
 /// The chip that starts, or reports on, location setup. Its label and icon vary by access level, so
 /// the state is never conveyed by color alone (F5).
 ///
-/// Boundary: this is the permission-driven part only. It reads nothing but the access level. Choosing
-/// between this chip and the location pill (`isSetUp = isGranted && activeWorkLocation != nil`, F4)
-/// and the pill itself (F6) belong to the location view model, which a later work item adds; that
-/// work extends this view rather than replacing it.
+/// Boundary: this is the permission-driven part only. It reads nothing but the access level.
+/// `AttendanceContentView` shows it while access is not granted, `AddWorksiteChip` when access is
+/// granted with no worksite, and `LocationPill` once location is set up (`LocationUiState.isSetUp`,
+/// F4), so the home screen holds exactly one location control.
+///
+/// The `.whenInUse` and `.always` branches are kept on purpose, for component parity with Android's
+/// `LocationSetupChip`. The home screen cannot reach them: there `AddWorksiteChip` and `LocationPill`
+/// cover the granted states, so this chip only ever shows with no access.
 struct LocationSetupChip: View {
     let accessLevel: LocationAccessLevel
     let onTap: () -> Void
 
     var body: some View {
         if accessLevel == .always {
-            // Nothing to do at full access until the pill (F6) exists, so it is not a button: a
-            // button that does nothing would be announced as actionable.
+            // At full access nothing is left to set up here, so it is not a button: a button that
+            // does nothing would be announced as actionable. `AttendanceContentView` shows
+            // `AddWorksiteChip` instead when access is granted and no worksite exists.
             chipLabel
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isStaticText)

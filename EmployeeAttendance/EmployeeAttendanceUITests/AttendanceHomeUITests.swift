@@ -17,10 +17,7 @@ final class AttendanceHomeUITests: XCTestCase {
 
     private func launchApp() -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting"]
-        app.launch()
-        return app
+        return UITestSupport.launch(withFix: false)
     }
 
     func testShowsGreetingAndTodaysDate() {
