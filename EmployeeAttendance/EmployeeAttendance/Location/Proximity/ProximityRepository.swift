@@ -40,7 +40,15 @@ final class ProximityRepository: ProximityUpdater {
     private let eventsSubject = PassthroughSubject<ProximityEvent, Never>()
     private var lastTargetId: String?
     private let logger = AppLog.logger("ProximityRepository")
-    private var reseedSubscription: AnyCancellable?
+    /// The write-skip latch lives in `SecureProximityStateStore`, so only this helper's subscription
+    /// half is used (`watch`; its own `canPersist` is never read). The subscription exists only while
+    /// the store is degraded.
+    private let degraded: DegradedPersistence
+
+    /// The id of the target the current `proximity` state belongs to, or `nil` if none has been
+    /// committed. `LocationFeatureCoordinator` seeds the OS region with `currentProximity` only when this
+    /// equals the target being registered, because the state describes no other target.
+    var currentProximityTargetId: String? { lastTargetId }
 
     /// Seeds from the persisted state, so a region exit delivered to a freshly relaunched process
     /// still sees the previous `inside` and emits `departed` instead of swallowing it.
@@ -53,8 +61,12 @@ final class ProximityRepository: ProximityUpdater {
         self.exitBufferMeters = exitBufferMeters
         self.proximitySubject = CurrentValueSubject(store.load())
         self.lastTargetId = store.loadTargetId()
+        self.degraded = DegradedPersistence(protectedData: protectedData)
         logger.debug("seeded from store: state=\(self.proximitySubject.value.rawValue, privacy: .public)")
-        reseedSubscription = protectedData.protectedDataAvailable.sink { [weak self] in self?.reseed() }
+        // Subscribe only while degraded, like the other repositories.
+        if store.isDegraded {
+            degraded.watch { [weak self] in self?.reseed() }
+        }
     }
 
     /// Reconciles with the store after it was unreadable at construction. Does nothing when the store
@@ -67,6 +79,7 @@ final class ProximityRepository: ProximityUpdater {
     /// left while we could not read, and `departed` is emitted now. Synchronous end to end.
     func reseed() {
         guard let persisted = store.recoverIfDegraded() else { return }
+        degraded.recover()
         let memory = proximitySubject.value
         guard memory != .unknown || lastTargetId != nil else {
             lastTargetId = persisted.targetId

@@ -51,8 +51,7 @@ final class LocationFeatureCoordinator: StartupTask {
     private let proximityUpdater: any ProximityUpdater
     private let activation: any AppActivationSignal
     private let currentProximity: () -> ProximityState
-    /// The target registered by this run, so a stale proximity state is not applied to a different one.
-    private var lastRegisteredTargetId: String?
+    private let currentProximityTargetId: () -> String?
     private let logger = AppLog.logger("LocationFeatureCoordinator")
     private var hasStarted = false
 
@@ -64,7 +63,8 @@ final class LocationFeatureCoordinator: StartupTask {
         locationState: any LocationStateRepository,
         proximityUpdater: any ProximityUpdater,
         activation: any AppActivationSignal,
-        currentProximity: @escaping () -> ProximityState
+        currentProximity: @escaping () -> ProximityState,
+        currentProximityTargetId: @escaping () -> String?
     ) {
         self.permissionRepository = permissionRepository
         self.workLocationRepository = workLocationRepository
@@ -74,6 +74,7 @@ final class LocationFeatureCoordinator: StartupTask {
         self.proximityUpdater = proximityUpdater
         self.activation = activation
         self.currentProximity = currentProximity
+        self.currentProximityTargetId = currentProximityTargetId
     }
 
     /// Runs both pipelines until cancelled. A second call returns immediately.
@@ -105,7 +106,7 @@ final class LocationFeatureCoordinator: StartupTask {
         // Each activation re-checks a session the OS never confirmed (an Always grant can land while
         // the app is inactive). Synchronous, so it cannot interleave with a reconcile's `sync`.
         let activationPipeline = activation.didBecomeActive.sink { [weak self] in
-            self?.trackingController.revalidate()
+            self?.revalidateIfBackgroundStillSelected()
         }
 
         // Pipeline 1. Only the newest unprocessed input matters, hence a buffer of one.
@@ -136,6 +137,18 @@ final class LocationFeatureCoordinator: StartupTask {
         }
     }
 
+    /// The controller's producer is the one chosen by the last `sync`. A permission or worksite change
+    /// can land before the reconcile that acts on it, so recompute the producer from the current inputs
+    /// and do no work unless it is still `.background` (Minor 4).
+    private func revalidateIfBackgroundStillSelected() {
+        let producer = LocationProducer.select(
+            access: permissionRepository.currentPermission.accessLevel,
+            hasActiveWorksite: workLocationRepository.currentActiveWorkLocation != nil
+        )
+        guard producer == .background else { return }
+        trackingController.revalidate()
+    }
+
     private func reconcile(_ input: Inputs) async {
         let activeWorkLocation = input.activeWorkLocation
         logger.debug("reconcile: access=\(input.permission.accessLevel.rawValue, privacy: .public) location=\(activeWorkLocation?.id ?? "none", privacy: .private)")
@@ -147,12 +160,12 @@ final class LocationFeatureCoordinator: StartupTask {
         do {
             if input.permission.supportsBackgroundTracking, let activeWorkLocation {
                 let target = activeWorkLocation.geofenceTarget()
-                // The persisted state describes the target registered before it. For the same target
-                // it seeds the OS state; for a different one it says nothing.
-                let known = (lastRegisteredTargetId == nil || lastRegisteredTargetId == target.id)
-                    ? currentProximity() : ProximityState.unknown
+                // The proximity state describes one target, the one it was last committed for. Only
+                // for that target does it seed the OS state; for any other it says nothing. Checking
+                // the id also covers the first registration of a run, where the persisted state may
+                // belong to a worksite that is no longer active.
+                let known = currentProximityTargetId() == target.id ? currentProximity() : ProximityState.unknown
                 try await registrar.register(target, proximity: known)
-                lastRegisteredTargetId = target.id
             } else {
                 await registrar.clear()
             }

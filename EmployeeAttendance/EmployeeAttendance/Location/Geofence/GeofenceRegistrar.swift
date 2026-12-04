@@ -31,15 +31,39 @@ nonisolated enum GeofenceRegistrationError: Error, Equatable {
     case monitoringUnavailable
 }
 
+extension CLMonitor.Event.State {
+    /// Whether the OS has dropped the condition. `.unmonitored` exists from iOS 17.2, so on 17.0 and 17.1
+    /// no record can be in that state.
+    nonisolated var isUnmonitored: Bool {
+        if #available(iOS 17.2, *) { self == .unmonitored } else { false }
+    }
+}
+
 /// What `RegionMonitor.register` must do to leave exactly `target` monitored. Pure, so the idempotence
 /// rule is unit-testable without `CLMonitor`.
 nonisolated struct RegionRegistrationPlan: Sendable, Equatable {
-    /// A monitored condition's identity and geometry.
+    /// Geometry tolerance. A `CLMonitor` record can round-trip a `Double` with a tiny error, and a
+    /// replace would reset the OS's belief about inside or outside (Minor 5).
+    static let coordinateEpsilonDegrees = 1e-7
+    static let radiusEpsilonMeters = 0.01
+
+    /// A monitored condition's identity, geometry, and last known state.
     struct Existing: Sendable, Equatable {
         let id: String
         let latitude: Double
         let longitude: Double
         let radiusMeters: Double
+        /// The state of the condition's last event. `.unmonitored` means the OS dropped the condition,
+        /// so a same-geometry record is not actually watching and must be replaced (Minor 2).
+        let state: CLMonitor.Event.State
+
+        init(id: String, latitude: Double, longitude: Double, radiusMeters: Double, state: CLMonitor.Event.State = .unknown) {
+            self.id = id
+            self.latitude = latitude
+            self.longitude = longitude
+            self.radiusMeters = radiusMeters
+            self.state = state
+        }
     }
 
     /// Identifiers to remove before anything is added.
@@ -50,8 +74,12 @@ nonisolated struct RegionRegistrationPlan: Sendable, Equatable {
     static func plan(existing: [Existing], target: GeofenceTarget) -> RegionRegistrationPlan {
         var remove = existing.filter { $0.id != target.id }.map(\.id)
         let current = existing.first { $0.id == target.id }
+        // A NaN (an unreadable condition) fails every comparison, so it is never unchanged.
         let unchanged = current.map {
-            $0.latitude == target.latitude && $0.longitude == target.longitude && $0.radiusMeters == target.radiusMeters
+            !$0.state.isUnmonitored
+                && abs($0.latitude - target.latitude) <= coordinateEpsilonDegrees
+                && abs($0.longitude - target.longitude) <= coordinateEpsilonDegrees
+                && abs($0.radiusMeters - target.radiusMeters) <= radiusEpsilonMeters
         } ?? false
         if let current, !unchanged { remove.append(current.id) } // Geometry changed: replace it.
         return RegionRegistrationPlan(remove: remove, add: !unchanged)
@@ -125,7 +153,8 @@ final class RegionMonitor: GeofenceRegistrar {
                 id: identifier,
                 latitude: circle.center.latitude,
                 longitude: circle.center.longitude,
-                radiusMeters: circle.radius
+                radiusMeters: circle.radius,
+                state: record.lastEvent.state
             ))
         }
         let plan = RegionRegistrationPlan.plan(existing: existing, target: target)

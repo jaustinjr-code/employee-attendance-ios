@@ -7,6 +7,10 @@ import XCTest
 final class LocationPermissionUITests: XCTestCase {
     private enum ID {
         static let setupChip = "location.setupChip"
+        static let addWorksiteChip = "location.addWorksiteChip"
+        static let pill = "location.pill"
+        static let map = "location.detail.map"
+        static let mapLocked = "location.detail.mapLocked"
         static let confirm = "location.permission.confirm"
         static let dismiss = "location.permission.dismiss"
         static let clockButton = "attendance.clockButton"
@@ -14,22 +18,24 @@ final class LocationPermissionUITests: XCTestCase {
 
     private enum Label {
         static let setUp = "Set Up Location"
-        static let limited = "Limited Location Access"
-        static let on = "Location On"
+        /// Granted with no worksite: the home screen offers to add one (F4).
+        static let addWorksite = "Add Worksite"
         static let openSettings = "Open Settings"
     }
 
-    private func launch(access: String) -> XCUIApplication {
+    private func launch(access: String, worksites: Int = 0) -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
-        // Pinned: the tests assert English labels.
-        app.launchArguments = ["-uiTesting", "-uiTestingAccess", access, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        return app
+        // `UITestSupport.launch` pins English: the tests assert English labels.
+        return UITestSupport.launch(access: access, worksites: worksites, withFix: false)
     }
 
-    /// A button until full access, then static text, so the lookup is by identifier across types.
-    private func chip(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)[ID.setupChip] }
+    /// The one location control while no worksite exists: the setup chip until access is granted, then
+    /// the add-worksite chip (F4). Looked up by identifier across types.
+    private func chip(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier IN %@", [ID.setupChip, ID.addWorksiteChip]))
+            .firstMatch
+    }
 
     private func waitForLabel(_ element: XCUIElement, _ label: String, timeout: TimeInterval = 5) {
         let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
@@ -48,7 +54,7 @@ final class LocationPermissionUITests: XCTestCase {
     // MARK: chip label by access level (F5)
 
     func testChipLabelFollowsAccessLevel() {
-        for (access, label) in [("none", Label.setUp), ("whenInUse", Label.limited), ("always", Label.on)] {
+        for (access, label) in [("none", Label.setUp), ("whenInUse", Label.addWorksite), ("always", Label.addWorksite)] {
             let app = launch(access: access)
             // The rationale auto-presents for none and whenInUse. The chip sits behind it, still in
             // the hierarchy.
@@ -61,8 +67,7 @@ final class LocationPermissionUITests: XCTestCase {
     func testFullAccessShowsNoDialog() {
         let app = launch(access: "always")
         XCTAssertTrue(chip(app).waitForExistence(timeout: 5))
-        XCTAssertEqual(chip(app).label, Label.on)
-        XCTAssertFalse(app.buttons[ID.setupChip].exists, "not a button at full access")
+        XCTAssertEqual(chip(app).label, Label.addWorksite)
         assertNoDialog(app)
     }
 
@@ -101,28 +106,39 @@ final class LocationPermissionUITests: XCTestCase {
         confirm.tap()
 
         // The fake grants While Using. The chip says so, and the upgrade rationale follows (P4).
-        waitForLabel(chip(app), Label.limited)
+        waitForLabel(chip(app), Label.addWorksite)
         XCTAssertTrue(app.buttons[ID.confirm].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons[ID.confirm].label, "Allow All the Time")
     }
 
     // MARK: upgrade (P4)
 
+    /// Opens the detail screen from the pill. With a worksite, the map shows only under Always, so it
+    /// tells the two grants apart where the chip no longer can.
+    private func openDetail(_ app: XCUIApplication) {
+        let pill = app.descendants(matching: .any)[ID.pill]
+        XCTAssertTrue(pill.waitForExistence(timeout: 5))
+        pill.tap()
+    }
+
     func testUpgradeFromWhileUsingGrantsAlways() {
-        let app = launch(access: "whenInUse")
+        let app = launch(access: "whenInUse", worksites: 1)
         let confirm = app.buttons[ID.confirm]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        waitForLabel(chip(app), Label.on)
         assertNoDialog(app)
+        openDetail(app)
+        XCTAssertTrue(app.descendants(matching: .any)[ID.map].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)[ID.mapLocked].exists)
     }
 
     func testUpgradeMaybeLaterKeepsLimitedAccess() {
-        let app = launch(access: "whenInUse")
+        let app = launch(access: "whenInUse", worksites: 1)
         app.buttons[ID.dismiss].tap()
-        XCTAssertTrue(chip(app).waitForExistence(timeout: 5))
         assertNoDialog(app)
-        XCTAssertEqual(chip(app).label, Label.limited)
+        openDetail(app)
+        XCTAssertTrue(app.descendants(matching: .any)[ID.mapLocked].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)[ID.map].exists)
     }
 
     // MARK: permanent denial (P5)

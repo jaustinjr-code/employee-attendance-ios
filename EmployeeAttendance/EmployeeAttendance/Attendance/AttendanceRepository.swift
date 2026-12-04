@@ -90,14 +90,11 @@ final class DefaultAttendanceRepository: AttendanceRepository {
     private let now: () -> Date
     private let mirror = BestEffortMirror(label: "Attendance")
     private var events: [AttendanceEvent]
-    /// False when the stored log could not be read. Writing then would overwrite real data with an
-    /// empty or partial log, so the repository degrades to in-memory only.
-    private var canPersist = true
+    /// Not `canPersist` when the stored log could not be read. Writing then would overwrite real data
+    /// with an empty or partial log, so the repository degrades to in-memory only.
+    private let degraded: DegradedPersistence
     private let attendanceSubject: CurrentValueSubject<[String: LocationAttendance], Never>
     private let logger = AppLog.logger("AttendanceRepository")
-    private let protectedData: any ProtectedDataSignal
-    /// Held only while degraded. Cancelled once a re-seed succeeds.
-    private var reseedSubscription: AnyCancellable?
 
     init(
         store: any SecureStore,
@@ -106,22 +103,13 @@ final class DefaultAttendanceRepository: AttendanceRepository {
         protectedData: any ProtectedDataSignal = UIApplicationProtectedDataSignal()
     ) {
         self.store = store
-        self.protectedData = protectedData
+        self.degraded = DegradedPersistence(protectedData: protectedData)
         self.remote = remote
         self.now = now
-        let loaded: [AttendanceEvent]
-        do {
-            loaded = try store.load(Stored.self, forKey: Self.storeKey)?.events ?? []
-        } catch {
-            logger.error("attendance log unavailable; running in memory without persisting")
-            loaded = []
-            canPersist = false
-        }
+        let loaded = degraded.load(Stored.self, forKey: Self.storeKey, from: store, logger: logger)?.events ?? []
         events = loaded
         attendanceSubject = CurrentValueSubject(Self.derive(from: loaded))
-        if !canPersist {
-            reseedSubscription = protectedData.protectedDataAvailable.sink { [weak self] in self?.reseed() }
-        }
+        degraded.watchIfDegraded { [weak self] in self?.reseed() }
     }
 
     func recordClockIn(locationId: String, source: ClockSource, at date: Date?) {
@@ -145,11 +133,11 @@ final class DefaultAttendanceRepository: AttendanceRepository {
 
     func clearAll() {
         events = []
-        if !canPersist {
+        if degraded.isDegraded {
             // Deleting everything is deliberate, so nothing is left to protect: drop the unreadable
             // entry and persist normally from here on.
             store.remove(forKey: Self.storeKey)
-            becomeAbleToPersist()
+            degraded.recover()
         }
         commit()
     }
@@ -162,7 +150,7 @@ final class DefaultAttendanceRepository: AttendanceRepository {
     /// Then persistence is re-enabled and the merged log is written. Does nothing when not degraded or
     /// when the store is still unreadable. Synchronous end to end, so nothing can interleave.
     func reseed() {
-        guard !canPersist else { return }
+        guard degraded.isDegraded else { return }
         let stored: Stored?
         do {
             stored = try store.load(Stored.self, forKey: Self.storeKey)
@@ -171,14 +159,9 @@ final class DefaultAttendanceRepository: AttendanceRepository {
             return
         }
         events = (stored?.events ?? []) + events
-        becomeAbleToPersist()
+        degraded.recover()
         logger.debug("reseed: merged to \(self.events.count) event(s)")
         commit()
-    }
-
-    private func becomeAbleToPersist() {
-        canPersist = true
-        reseedSubscription = nil
     }
 
     /// Suspends until queued remote mirroring has run. For tests.
@@ -196,7 +179,7 @@ final class DefaultAttendanceRepository: AttendanceRepository {
 
     /// Persists the log and republishes the derived state, only when the derived state changed.
     private func commit() {
-        if canPersist {
+        if degraded.canPersist {
             store.save(Stored(events: events), forKey: Self.storeKey)
         }
         let derived = Self.derive(from: events)

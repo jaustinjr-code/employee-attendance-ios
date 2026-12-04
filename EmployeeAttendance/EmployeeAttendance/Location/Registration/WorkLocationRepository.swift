@@ -56,14 +56,11 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
     private let workLocationsSubject: CurrentValueSubject<[WorkLocation], Never>
     private let activeSubject: CurrentValueSubject<WorkLocation?, Never>
     private let logger = AppLog.logger("WorkLocationRepository")
-    /// False when the stored worksites could not be read. Writing then would overwrite real data, so
-    /// the repository degrades to in-memory only.
-    private var canPersist = true
+    /// Not `canPersist` when the stored worksites could not be read. Writing then would overwrite real
+    /// data, so the repository degrades to in-memory only.
+    private let degraded: DegradedPersistence
     /// Ids removed while degraded, so a re-seed does not bring a deliberately removed worksite back.
     private var removedWhileDegraded: Set<String> = []
-    private let protectedData: any ProtectedDataSignal
-    /// Held only while degraded. Cancelled once a re-seed succeeds.
-    private var reseedSubscription: AnyCancellable?
 
     init(
         store: any SecureStore,
@@ -72,26 +69,17 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
     ) {
         self.store = store
         self.remote = remote
-        self.protectedData = protectedData
+        self.degraded = DegradedPersistence(protectedData: protectedData)
         // A corrupt payload loads as nil (SecureStore contract) and seeds an empty repository. An
         // unavailable one also seeds empty, but must never be written over.
-        let stored: Stored?
-        do {
-            stored = try store.load(Stored.self, forKey: Self.storeKey)
-        } catch {
-            logger.error("stored worksites unavailable; running in memory without persisting")
-            stored = nil
-            canPersist = false
-        }
+        let stored = degraded.load(Stored.self, forKey: Self.storeKey, from: store, logger: logger)
         let locations = stored?.locations ?? []
         // Guard against a dangling active id: fall back to the first stored worksite.
         let active = locations.first { $0.id == stored?.activeId } ?? locations.first
         workLocationsSubject = CurrentValueSubject(locations)
         activeSubject = CurrentValueSubject(active)
         logger.debug("init: loaded \(locations.count) location(s)")
-        if !canPersist {
-            reseedSubscription = protectedData.protectedDataAvailable.sink { [weak self] in self?.reseed() }
-        }
+        degraded.watchIfDegraded { [weak self] in self?.reseed() }
     }
 
     func setActiveWorkLocation(id: String) {
@@ -124,7 +112,7 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
 
     func removeWorkLocation(id: String) {
         let locations = workLocationsSubject.value.filter { $0.id != id }
-        if !canPersist { removedWhileDegraded.insert(id) }
+        if degraded.isDegraded { removedWhileDegraded.insert(id) }
         workLocationsSubject.send(locations)
         if activeSubject.value?.id == id {
             activeSubject.send(locations.first)
@@ -137,11 +125,11 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
     func clearAll() {
         workLocationsSubject.send([])
         activeSubject.send(nil)
-        if !canPersist {
+        if degraded.isDegraded {
             // Deleting everything is deliberate, so nothing is left to protect: drop the unreadable
             // entry and persist normally from here on.
             store.remove(forKey: Self.storeKey)
-            becomeAbleToPersist()
+            degraded.recover()
         }
         persist()
     }
@@ -154,7 +142,7 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
     /// recent action), else the stored one. Then persistence is re-enabled and the merged state written.
     /// Does nothing when not degraded or when the store is still unreadable. Synchronous end to end.
     func reseed() {
-        guard !canPersist else { return }
+        guard degraded.isDegraded else { return }
         let stored: Stored?
         do {
             stored = try store.load(Stored.self, forKey: Self.storeKey)
@@ -174,17 +162,12 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
         let active = activeSubject.value.flatMap { current in merged.first { $0.id == current.id } }
             ?? storedActive
             ?? merged.first
-        becomeAbleToPersist()
+        degraded.recover()
         removedWhileDegraded = []
         logger.debug("reseed: merged to \(merged.count) location(s)")
         workLocationsSubject.send(merged)
         activeSubject.send(active)
         persist()
-    }
-
-    private func becomeAbleToPersist() {
-        canPersist = true
-        reseedSubscription = nil
     }
 
     /// Suspends until queued remote mirroring has run. For tests.
@@ -193,7 +176,7 @@ final class DefaultWorkLocationRepository: WorkLocationRepository {
     }
 
     private func persist() {
-        guard canPersist else { return }
+        guard degraded.canPersist else { return }
         store.save(
             Stored(locations: workLocationsSubject.value, activeId: activeSubject.value?.id),
             forKey: Self.storeKey

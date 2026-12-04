@@ -177,6 +177,20 @@ struct LocationTrackingControllerTests {
         #expect(tracker.openStreamCount == 1)
     }
 
+    @Test func aStreamThatEndedIsReopenedByTheNextRevalidate() async {
+        let (controller, session, tracker, _) = make()
+        controller.sync(permission: always, hasActiveWorksite: true)
+        session.confirm() // Only the stream is gone; the session is healthy.
+        tracker.finish()
+        await settle()
+
+        controller.revalidate()
+
+        #expect(tracker.requestedConfigs.count == 2)
+        #expect(tracker.openStreamCount == 1)
+        #expect(session.startCount == 1) // The confirmed session was left alone.
+    }
+
     @Test func theControllerDoesNotLeak() async {
         let session = FakeBackgroundLocationSession()
         let tracker = FakeLocationTracker()

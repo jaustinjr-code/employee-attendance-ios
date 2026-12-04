@@ -73,6 +73,7 @@ flowchart TB
 
     RV -->|routes| AV & LDV
     AV -->|reads UI state| AVM & LVM
+    LDV -->|reads UI state| LVM
     LPH -->|reads UI state| LPVM
     AD -->|owns| DIC
     AD -->|runs| AST
@@ -90,8 +91,9 @@ flowchart TB
     PR & WLR & AR & LPR -->|persist| FS
 ```
 
-The diagram omits the settings stores, the geocoder and autocomplete seams, and the worksite and
-settings screens. They follow the same layering and are listed in the package map. It also omits
+The diagram omits `PrivacySettingsStore`, the `AddressGeocoder` and `AddressAutocomplete` seams, the
+worksite and settings screens, and the repositories `LocationViewModel` reads. They follow the same
+layering and are listed in the package map. It also omits
 `LocationTrackingController`, which sits between `LocationFeatureCoordinator` and
 `CoreLocationTracker` and owns the background session, and the `AppActivationSignal` and
 `ProtectedDataSignal` seams. The tracking wiring is drawn in
@@ -121,22 +123,22 @@ compiled with no `project.pbxproj` edit.
 
 | Folder | Owns | Key types | Status |
 | --- | --- | --- | --- |
-| `App/` | app entry, app delegate, root navigation, UI-test graph | `EmployeeAttendanceApp`, `AppDelegate`, `RootView`, `Route`, `UITestAppContainer`, `UITestAccess`, `UITestLocationAuthorizer` and `UITestNotificationAuthorizer` (in `UITestAuthorizers.swift`), `UITestGeofenceRegistrar`, `UITestLocationTracker`, `UITestBackgroundLocationSession`, `UITestProtectedDataSignal`, and `UITestActivationSignal` (in `UITestLocationSeams.swift`) | Built. `Route` has one case, `.settings` |
-| `DI/` | hand-wired object graph | `AppContainer`, `DefaultAppContainer` | Built. `makeAppStartup()` passes `GeofenceEventRelay` as a launch task and `LocationFeatureCoordinator` as a foreground task. `AttendanceAutoClockController` joins the launch tasks with A3 |
+| `App/` | app entry, app delegate, root navigation, UI-test graph | `EmployeeAttendanceApp`, `AppDelegate`, `RootView`, `Route`, `LazyViewModelHost`, `UITestAppContainer`, `UITestLaunchOptions`, `UITestFix`, `UITestWorksiteSeed`, and `UITestAttendanceSeed` (in `UITestLaunchOptions.swift`), `UITestAccess`, `UITestLocationAuthorizer` and `UITestNotificationAuthorizer` (in `UITestAuthorizers.swift`), `UITestGeofenceRegistrar`, `UITestLocationTracker`, `UITestBackgroundLocationSession`, `UITestProtectedDataSignal`, and `UITestActivationSignal` (in `UITestLocationSeams.swift`), `UITestAddressGeocoder` and `UITestAddressAutocomplete` (in `UITestAddressSeams.swift`) | Built. `Route` has four cases: `.settings`, `.locationDetail`, `.worksites`, `.worksiteRegistration` |
+| `DI/` | hand-wired object graph | `AppContainer`, `DefaultAppContainer` | Built. `makeAppStartup()` passes `GeofenceEventRelay` as a launch task and `LocationFeatureCoordinator` as a foreground task. `makeForegroundLocationCollector()` builds a new collector for `LocationViewModel`. `AttendanceAutoClockController` joins the launch tasks with A3 |
 | `Startup/` | when app-lifetime coordination may begin, logging subsystem | `AppStartup`, `StartupTask`, `ClosureStartupTask`, `ForegroundGate`, `UIApplicationForegroundGate`, `AppLog` | Built |
-| `Storage/` | encrypted-at-rest persistence seam, ordered best-effort remote mirroring, recovery after a locked launch | `SecureStore` and `ProtectedFileStore` (both in `SecureStore.swift`), `SecureStoreError`, `InMemorySecureStore`, `BestEffortMirror`, `ProtectedDataSignal` and `UIApplicationProtectedDataSignal` | Built |
+| `Storage/` | encrypted-at-rest persistence seam, ordered best-effort remote mirroring, recovery after a locked launch | `SecureStore` and `ProtectedFileStore` (both in `SecureStore.swift`), `SecureStoreError`, `InMemorySecureStore`, `BestEffortMirror`, `ProtectedDataSignal` and `UIApplicationProtectedDataSignal`, `DegradedPersistence` | Built. `DegradedPersistence` is the degraded-persistence latch and re-seed subscription shared by five stores, see [../features/storage-and-proximity.md](../features/storage-and-proximity.md#adding-a-persisted-repository) |
 | `Attendance/` | attendance log, auto clock, notification strategies | `AttendanceEvent`, `AttendanceRepository` and `DefaultAttendanceRepository`, `AttendanceRemoteDataSource`, `AttendanceLocationID`, `AttendanceAutoClockController`, `ClockNotificationStrategy`, `ClockNotifier`, `ClockActionHandler` | Partly built: the event log, repository, and remote stub exist. `AttendanceAutoClockController`, `ClockNotificationStrategy`, `ClockNotifier`, and `ClockActionHandler` are Planned |
 | `Location/` | orchestration of the location feature | `LocationFeatureCoordinator`, `AppActivationSignal` and `UIApplicationActivationSignal` | Built. See [../features/location-tracking.md](../features/location-tracking.md) |
 | `Location/Permission/` | authorization model, prompt state, requesting grants | `LocationAccessLevel`, `LocationPermissionState`, `LocationPermissionPrompt` and `LocationPermissionPromptState`, `LocationAuthorizer` and `CoreLocationAuthorizer`, `NotificationAuthorizer` and `UserNotificationAuthorizer`, `LocationPermissionRepository` and `DefaultLocationPermissionRepository` | Built. See [../features/location-permissions.md](../features/location-permissions.md) |
-| `Location/Tracking/` | producing fixes, power policy, background session | `LocationSample`, `LocationRequestConfig`, `LocationPriority`, `MinimumIntervalFilter`, `LocationPowerPolicy`, `LocationProducer`, `LocationTracker` and `CoreLocationTracker`, `LocationStateRepository`, `DefaultLocationStateRepository`, `TrackingStatus` (all in `LocationStateRepository.swift`), `BackgroundLocationSession` and `CoreLocationBackgroundSession`, `LocationTrackingController`, `ForegroundLocationCollector` and `DefaultForegroundLocationCollector` | Built. Nothing starts `DefaultForegroundLocationCollector` until `LocationViewModel` lands |
+| `Location/Tracking/` | producing fixes, power policy, background session | `LocationSample`, `LocationRequestConfig`, `LocationPriority`, `MinimumIntervalFilter`, `LocationPowerPolicy`, `LocationProducer`, `LocationTracker` and `CoreLocationTracker`, `LocationStateRepository`, `DefaultLocationStateRepository`, `TrackingStatus` (all in `LocationStateRepository.swift`), `BackgroundLocationSession` and `CoreLocationBackgroundSession`, `LocationTrackingController`, `ForegroundLocationCollector` and `DefaultForegroundLocationCollector` | Built. `LocationViewModel` owns the one `DefaultForegroundLocationCollector` that runs |
 | `Location/Proximity/` | inside and outside decisions and events | `GeofenceTarget`, `ProximityState`, `ProximityEvent`, `ProximityCalculator`, `ProximityRepository`, `ProximityStateStore` and `SecureProximityStateStore`, `ProximityUpdater` | Built. `LocationFeatureCoordinator` feeds it fixes and `GeofenceEventRelay` feeds it region events. See [../features/storage-and-proximity.md](../features/storage-and-proximity.md) |
 | `Location/Geofence/` | OS region registration and delivery | `GeofenceRegistrar`, `RegionMonitor`, `RegionRegistrationPlan`, `GeofenceTransition`, `GeofenceRegistrationError` (all in `GeofenceRegistrar.swift`), `GeofenceEventRelay` | Built |
-| `Location/Registration/` | worksite model, store, geocoding | `WorkLocation`, `RadiusOption`, `WorkLocationRepository` and `DefaultWorkLocationRepository`, `WorkLocationRemoteDataSource`, `AddressGeocoder`, `AddressAutocomplete` | Partly built: model, repository, and remote stub exist. `AddressGeocoder` and `AddressAutocomplete` are Planned |
-| `Settings/` | persisted user preferences | `ClockNotificationPreference`, `ClockNotificationSettingsStore`, `PrivacySettingsStore` | Planned |
+| `Location/Registration/` | worksite model, store, geocoding, autocomplete | `WorkLocation`, `RadiusOption`, `WorkLocationRepository` and `DefaultWorkLocationRepository`, `WorkLocationRemoteDataSource`, `AddressGeocoder` and `PlatformAddressGeocoder`, `GeocodedPoint`, `AddressLookupError`, `AddressLookupFormatting`, `CancellableLookup` (all in `AddressGeocoder.swift`), `AddressAutocomplete` and `MapKitAddressAutocomplete`, `AddressSearchBias`, `AddressSuggestion` (all in `AddressAutocomplete.swift`) | Built. See [../features/worksites.md](../features/worksites.md) |
+| `Settings/` | persisted user preferences | `ClockNotificationPreference`, `ClockNotificationSettingsStore`, `PrivacySettingsStore` and `DefaultPrivacySettingsStore` | Partly built: `PrivacySettingsStore` exists (key `privacy_settings`). `ClockNotificationPreference` and `ClockNotificationSettingsStore` are Planned |
 | `Units/` | distance display | `MeasurementSystem`, `DistanceFormatter` | Built. The measurement system comes from the locale until the units setting exists |
-| `UI/Attendance/` | home screen, live clock, clock button | `AttendanceView`, `AttendanceContentView`, `AttendanceViewModel`, `AttendanceUiState`, `ClockCardView`, `GreetingHeaderView`, `LiveClockView` | Partly built: the location control slot in `AttendanceContentView` holds `LocationSetupChip`, driven by the access level alone. The pill and the chip-or-pill choice (F4, F6) are Planned |
-| `UI/Location/` | detail screen, pill, setup chip, permission dialogs | `LocationDetailView`, `LocationViewModel`, `LocationPermissionViewModel`, `LocationPermissionUiState`, `LocationPermissionHost`, `LocationPermissionDialogs`, `LocationPermissionDialogView`, `LocationPermissionDialogContent`, `LocationSetupChip` | Partly built: the permission flow and a minimal `LocationSetupChip` exist. `LocationDetailView`, `LocationViewModel`, and the pill are Planned |
-| `UI/Worksites/` | worksite list and registration form | `WorksitesView`, `WorksiteRegistrationView` and their view models | Planned |
+| `UI/Attendance/` | home screen, live clock, clock button | `AttendanceView`, `AttendanceContentView`, `AttendanceViewModel`, `AttendanceUiState`, `ClockCardView`, `GreetingHeaderView`, `LiveClockView` | Built. `AttendanceContentView` picks one location control from `LocationUiState`, see [../features/attendance-home.md](../features/attendance-home.md#the-location-control) |
+| `UI/Location/` | location view model, detail screen, map, pill, chips, notices, permission dialogs | `LocationViewModel`, `LocationUiState`, `LocationDetailView`, `LocationDetailContentView`, `WorkLocationMapView`, `MapLockedNoticeView`, `LocationNoticeView`, `LocationPill`, `AddWorksiteChip`, `LocationSetupChip`, `ProximityStatusRow`, `LocationPermissionViewModel`, `LocationPermissionUiState`, `LocationPermissionHost`, `LocationPermissionDialogs`, `LocationPermissionDialogView`, `LocationPermissionDialogContent` | Built |
+| `UI/Worksites/` | worksite list and registration form | `WorksitesView`, `WorksitesContentView`, `WorksiteRowView`, `WorksitesViewModel`, `WorksitesUiState`, `WorksiteRegistrationView`, `WorksiteRegistrationContentView`, `WorksiteRegistrationViewModel`, `WorksiteRegistrationUiState` (with `CaptureMode`, `CaptureError`, `CaptureStatus`, `RegistrationField`) | Built. See [../features/worksites.md](../features/worksites.md) |
 | `UI/Settings/` | clock notification and privacy settings, delete all data | `SettingsView`, `SettingsViewModel` | Partly built: `SettingsView` is a placeholder. `SettingsViewModel` and the S1 to S3 controls are Planned |
 | `UI/Theme/` | color, type, and spacing tokens | `Theme` | Built on system semantic colors and Dynamic Type styles. Brand assets are pending |
 | `AccessibilityID.swift` (folder root) | accessibility identifiers for UI tests | `AccessibilityID` | Built |
@@ -175,6 +177,8 @@ first use:
 | `makeForegroundGate` | `UIApplicationForegroundGate()` |
 | `makeProtectedDataSignal` | `UIApplicationProtectedDataSignal()` |
 | `makeActivationSignal` | `UIApplicationActivationSignal()` |
+| `makeAddressGeocoder` | `PlatformAddressGeocoder()` |
+| `makeAddressAutocomplete` | `MapKitAddressAutocomplete()` |
 
 Tests and `UITestAppContainer` swap a seam through these parameters and keep the rest of the
 production wiring.
@@ -183,10 +187,18 @@ Some of the graph is deliberately not on the `AppContainer` protocol. `geofenceR
 `locationTrackingController`, `geofenceEventRelay`, `locationFeatureCoordinator`, and
 `protectedDataSignal` are `private lazy var`s on `DefaultAppContainer`. Keeping the registrar and
 the controller private means no view model can register a second region (G8) or start a second
-background producer (N2). One `protectedDataSignal` instance is shared by the four repositories
-that can start degraded. The protocol exposes `secureStore`, `attendanceRepository`,
+background producer (N2). One `protectedDataSignal` instance is shared by the five stores that can
+start degraded: `DefaultAttendanceRepository`, `DefaultWorkLocationRepository`,
+`DefaultLocationPermissionRepository`, `ProximityRepository`, and `DefaultPrivacySettingsStore`.
+
+The protocol exposes these properties: `secureStore`, `attendanceRepository`,
 `workLocationRepository`, `proximityRepository`, `locationPermissionRepository`,
-`foregroundGate`, `locationStateRepository`, and `locationTracker`.
+`foregroundGate`, `locationStateRepository`, `locationTracker`, `addressGeocoder`,
+`addressAutocomplete`, and `privacySettingsStore`. It also has two methods.
+`makeForegroundLocationCollector()` returns a new `DefaultForegroundLocationCollector` over the
+container's tracker, location state, and proximity. It is not a singleton: `LocationViewModel` owns
+the one that runs, and `RootView` creates that view model once (section 5). `makeAppStartup()`
+builds the startup policy.
 
 UI tests swap the graph. When the app launches with the `-uiTesting` argument, or when
 `XCTestConfigurationFilePath` is set (hosted unit tests), `AppDelegate` builds a
@@ -196,9 +208,14 @@ production. It passes UI-test fakes for every platform seam except the foregroun
 `UITestLocationAuthorizer` and `UITestNotificationAuthorizer` (in `App/UITestAuthorizers.swift`),
 so no system prompt appears, and `UITestLocationTracker`, `UITestBackgroundLocationSession`,
 `UITestGeofenceRegistrar`, `UITestProtectedDataSignal`, and `UITestActivationSignal` (in
-`App/UITestLocationSeams.swift`), which never deliver a fix, a session, a region event, or a
-signal. Its `makeAppStartup()` forwards to the real one, so under `-uiTesting` the launch and
-foreground tasks run with production placement over those fakes. Hosted unit tests build this
+`App/UITestLocationSeams.swift`), which never deliver a session, a region event, or a signal.
+`UITestLocationTracker` delivers no fix unless `-uiTestingLocation` names one.
+`UITestAddressGeocoder` and `UITestAddressAutocomplete` (in `App/UITestAddressSeams.swift`) answer
+from fixed values and never touch the network. Launch arguments also seed worksites and attendance
+through `UITestLaunchOptions` ([../playbooks/testing.md](../playbooks/testing.md#ui-tests)).
+`privacySettingsStore` and `makeForegroundLocationCollector()` forward to the production
+implementations over those seams. `UITestAppContainer.makeAppStartup()` forwards to the real one,
+so under `-uiTesting` the launch and foreground tasks run with production placement over those fakes. Hosted unit tests build this
 container too, but `AppDelegate` never runs its startup there (section 8). Notification-delivery fakes join
 the same way when A5 lands. See [../playbooks/testing.md](../playbooks/testing.md).
 
@@ -209,16 +226,22 @@ the same way when A5 lands. See [../playbooks/testing.md](../playbooks/testing.m
 | Scope | Created in | Lives as long as | What runs on it |
 | --- | --- | --- | --- |
 | Launch task | `AppStartup.run()` at launch, stored in `AppDelegate` | the process | `GeofenceEventRelay`, iterating `GeofenceRegistrar.events()` and committing each transition into `ProximityRepository`. `AttendanceAutoClockController` joins it with A3 |
-| Foreground task | `AppStartup` after `ForegroundGate` releases | the process | `LocationFeatureCoordinator.run()`: the reconcile loop (permission and active worksite into `LocationTrackingController.sync` and the registrar), the proximity pipeline (latest fix and active worksite into `ProximityUpdater`), and the `AppActivationSignal` subscription that calls `LocationTrackingController.revalidate()`. All three end when the task is cancelled |
+| Foreground task | `AppStartup` after `ForegroundGate` releases | the process | `LocationFeatureCoordinator.run()`: the reconcile loop (permission and active worksite into `LocationTrackingController.sync` and the registrar), the proximity pipeline (latest fix and active worksite into `ProximityUpdater`), and the `AppActivationSignal` subscription that calls `LocationTrackingController.revalidate()` when the current permission and active worksite still select the background producer. All three end when the task is cancelled |
 | In-flight reconcile | `LocationFeatureCoordinator.run()`, one `Task` per input | until the next input or the end of `run()` | one `reconcile(_:)`. A new input cancels it and awaits it before the next starts |
 | Background location session | `LocationTrackingController`, from `sync` or `revalidate` | while the selected producer is `background` (Always and an active worksite) | `CLBackgroundActivitySession` plus the background `CLLocationUpdate` stream. `revalidate()` replaces an unconfirmed session and reopens an ended stream. Released with the controller |
-| View model tasks | each `@Observable` view model, cancelled in `deinit` or on view disappear | the view model | UI-state derivation, foreground fix collection |
+| Shared view models | `RootView`, lazily, in its `ViewModels` holder kept in `@State` | `RootView` | `AttendanceViewModel`, `LocationViewModel`, `LocationPermissionViewModel` |
+| Per-screen view models | `LazyViewModelHost` in `onAppear`, one per pushed screen | the screen's time on the navigation stack. A screen pushed again gets a new one | `WorksitesViewModel`, `WorksiteRegistrationViewModel` |
+| Foreground collector | `LocationViewModel`, from `container.makeForegroundLocationCollector()` | `LocationViewModel`. Stopped in its `deinit` | the When In Use stream, started only while `LocationProducer.select` returns `.foreground` and stopped otherwise. Re-checked when the scene becomes active |
+| Registration capture stream | `WorksiteRegistrationViewModel`, on a current-location capture or the one-shot autocomplete bias fix | until the first fix, a 15 s timeout, or `onDisappear()` | one balanced `LocationTracker` stream, separate from the producers |
+| View model tasks | each `@Observable` view model, cancelled in `deinit` or on view disappear | the view model | UI-state derivation, lookups |
 | Repository singletons | `DefaultAppContainer` | the process | hold current-value state and publish changes |
 
 `LocationViewModel` and `LocationPermissionViewModel` are created once in `RootView` and passed to
 the attendance and detail destinations, so both destinations **share one instance each**. That is
 deliberate: one foreground collector and one permission state. Creating them per destination gives
-you two competing location streams.
+you two competing location streams. A view model that no other screen shares goes through
+`LazyViewModelHost` instead. Building it inline in `navigationDestination(for:)` would build and
+discard one on every re-render of the root.
 
 An app-lifetime task never lets an error escape. Each `StartupTask` wraps its loop in a `do/catch`
 that logs through `Logger` and degrades the feature (for example, falling back to foreground

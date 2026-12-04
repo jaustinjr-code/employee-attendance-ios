@@ -29,7 +29,9 @@ behavior and the iOS structure, not the Kotlin shape.
 3. **Repository.** `@MainActor final class` with a private `CurrentValueSubject` and a public
    `AnyPublisher` plus a synchronous `currentX` read named after it (`activeWorkLocation` and
    `currentActiveWorkLocation`). Persist through `SecureStore`, and when `load` throws
-   `SecureStoreError.unavailable`, run in memory and do not write that key. No `await` between
+   `SecureStoreError.unavailable`, run in memory and do not write that key. `DegradedPersistence`
+   holds that latch and the re-seed subscription
+   ([steps](../features/storage-and-proximity.md#adding-a-persisted-repository)). No `await` between
    reading and writing state. Mirror to a remote data source through `BestEffortMirror`, as
    `DefaultWorkLocationRepository` does.
 4. **Wire it.** Add the property to the `AppContainer` protocol, implement it as a `lazy var` in
@@ -48,7 +50,8 @@ behavior and the iOS structure, not the Kotlin shape.
 7. **Strings and identifiers.** Every visible string goes in `Localizable.xcstrings`, keyed
    `feature.element.purpose`. Every interactive element gets an `AccessibilityID`.
 8. **Route.** A new screen is a `case` on `Route` and a branch in `RootView`'s
-   `navigationDestination(for:)`.
+   `navigationDestination(for:)`. Build a view model that only that screen uses through
+   `LazyViewModelHost` ([coding-guidelines.md](../coding-guidelines.md#views-and-previews)).
 9. **Info.plist and capabilities.** Purpose strings are `INFOPLIST_KEY_*` build settings on the
    app target. Array keys such as background modes go in `Info.plist`. See "Adding an Info.plist
    key" below.

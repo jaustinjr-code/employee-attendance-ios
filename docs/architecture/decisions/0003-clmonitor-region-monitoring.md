@@ -63,3 +63,17 @@ Consequences:
 - Geometry equality is exact `Double` comparison, and a same-geometry record in `.unmonitored`
   state is left untouched. Both are carried follow-ups
   ([Minor 2 and Minor 5](../../features/location-tracking.md#known-issues-and-follow-ups)).
+
+## Amendment (2026-12-03): geometry tolerance and unmonitored records
+
+The decision is unchanged. This resolves the two carried follow-ups named in the previous
+amendment's consequences (Minor 2 and Minor 5).
+
+- `RegionRegistrationPlan` compares geometry within a tolerance:
+  `coordinateEpsilonDegrees` (1e-7) for latitude and longitude, and `radiusEpsilonMeters` (0.01)
+  for the radius. A `CLMonitor` record can round-trip a `Double` with a small error, and a
+  needless replace resets what the OS believes about inside and outside.
+- `RegionRegistrationPlan.Existing` carries the state of the record's last event. A record with the
+  same id and geometry whose state is `.unmonitored` counts as changed, so it is removed and
+  re-added. `.unmonitored` exists from iOS 17.2, so on 17.0 and 17.1 no record is treated as
+  unmonitored.

@@ -4,7 +4,8 @@ Location tracking picks one producer of fixes for the current grant and active w
 background producer under Always, registers one OS region for the active worksite, and feeds fixes
 and region events into `ProximityRepository`. It delivers parity rows T1 to T6 (T1, T4, and T5
 diverge), G4 to G8, and N4, completes N9 with coarse location, and builds part of A6, N2, and
-N3. Nothing in the UI reads it yet: `LocationViewModel`, the pill, and auto clock (A3) are
+N3. `LocationViewModel` reads it for the home pill and the detail screen and runs the foreground
+producer ([attendance-home.md](attendance-home.md#the-location-control)). Auto clock (A3) is
 Planned.
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
@@ -23,7 +24,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `Location/Tracking/LocationStateRepository.swift` | `TrackingStatus`, `LocationStateRepository`, `DefaultLocationStateRepository`: the latest fix and the status |
 | `Location/Tracking/BackgroundLocationSession.swift` | seam over `CLBackgroundActivitySession`, with `CoreLocationBackgroundSession` |
 | `Location/Tracking/LocationTrackingController.swift` | runs the background producer and publishes `TrackingStatus` |
-| `Location/Tracking/ForegroundLocationCollector.swift` | `ForegroundLocationCollector` and `DefaultForegroundLocationCollector`, the When In Use producer. Not started by anything yet |
+| `Location/Tracking/ForegroundLocationCollector.swift` | `ForegroundLocationCollector` and `DefaultForegroundLocationCollector`, the When In Use producer. Started and stopped by `LocationViewModel` |
 | `Location/Geofence/GeofenceRegistrar.swift` | `GeofenceRegistrar`, `RegionMonitor` over `CLMonitor`, `RegionRegistrationPlan`, `GeofenceTransition`, `GeofenceRegistrationError` |
 | `Location/Geofence/GeofenceEventRelay.swift` | the launch task that commits region events into `ProximityRepository` |
 | `Location/AppActivationSignal.swift` | seam over `UIApplication.didBecomeActiveNotification`, with `UIApplicationActivationSignal` |
@@ -68,11 +69,11 @@ flowchart LR
     GER -->|onGeofenceTransition| PR
 ```
 
-The diagram leaves out the foreground producer, because nothing starts it yet. When
-`LocationViewModel` lands it owns a `DefaultForegroundLocationCollector`, which reads
-`ProximityRepository.proximity` and writes into `LocationStateRepository` through its own
-`LocationTracker` stream. It also leaves out the `ProtectedDataSignal` subscriptions in the
-repositories.
+The diagram leaves out the foreground producer, which the view layer owns. `LocationViewModel`
+holds one `DefaultForegroundLocationCollector` from `AppContainer.makeForegroundLocationCollector()`.
+The collector reads `ProximityRepository.proximity` and writes into `LocationStateRepository`
+through its own `LocationTracker` stream. The diagram also leaves out the `ProtectedDataSignal`
+subscriptions in the repositories.
 
 ---
 
@@ -93,8 +94,15 @@ foreground-only under When In Use with no worksite. With no worksite there is no
 against, so iOS runs no stream and saves the battery (parity T1, T5).
 
 `sync` returns `.foreground` for the caller to act on. The coordinator ignores it, as the Android
-coordinator does, so under `whenInUse` no fixes arrive until `LocationViewModel` starts the
-collector.
+coordinator does. `LocationViewModel` asks `LocationProducer.select` itself, through
+`LocationUiState.producer`. It starts its collector when the producer becomes `.foreground`, stops
+it for `.background` and `.none` and in `deinit`, and re-checks when the scene becomes active, so
+an ended stream reopens. Fixes and proximity changes alone do not restart it.
+
+The UI does not read `TrackingStatus`. `LocationUiState.trackingDisplay` is derived from the
+producer: `.none` reads as off, `.foreground` as tracking while the app is open, and `.background`
+as on. An Always user whose session never confirms `backgroundActive` (M4) still sees tracking as
+on, which is correct because region monitoring runs either way.
 
 Only the session can produce `backgroundActive`. `BackgroundLocationSession.onActiveChange(true)`
 is the only path to it, and a callback that arrives after the producer left `.background` is
@@ -155,8 +163,11 @@ cancelled. A second call returns at once.
    `ProximityUpdater.onLocation(_:target:)`. With no active worksite it calls `reset()`, which
    emits `departed` if the user was inside. The pipeline is synchronous, so a commit never
    suspends.
-3. **The activation subscription.** Every `AppActivationSignal.didBecomeActive` calls
-   `LocationTrackingController.revalidate()`.
+3. **The activation subscription.** Every `AppActivationSignal.didBecomeActive` recomputes
+   `LocationProducer.select` from the current permission and active worksite, and calls
+   `LocationTrackingController.revalidate()` only when the result is `.background`. A permission or
+   worksite change can land before the reconcile that acts on it, so the producer from the last
+   `sync` can be stale.
 
 `revalidate()` exists because an Always grant often lands while a system alert is up and the app
 is `.inactive`. A session created then can stay inactive for good, and only a new one can qualify.
@@ -183,14 +194,18 @@ instance, because a second open under the same name would invalidate the first.
    launches. A record that is not a `CircularGeographicCondition` gets NaN geometry, so it never
    matches.
 3. `RegionRegistrationPlan.plan(existing:target:)` removes every other identifier, and removes the
-   target's own condition if its center or radius changed.
-4. A condition with the same id and geometry is left untouched. Re-adding it would reset what the
-   OS believes and could swallow a pending departure.
+   target's own condition if its center or radius changed or its last event state is
+   `.unmonitored`. Geometry matches within 1e-7 degrees and 0.01 m.
+4. A live condition with the same id and geometry is left untouched. Re-adding it would reset what
+   the OS believes and could swallow a pending departure.
 5. A new condition is added `assuming: .satisfied` when the known proximity is `inside`, and
    `.unsatisfied` otherwise. If that is wrong, the monitor corrects it with an event (G6).
 
-The coordinator passes `currentProximity` as the known proximity for the first registration in a
-run and for the same target again, and `.unknown` after a switch to a different target.
+The coordinator passes `currentProximity` as the known proximity only when
+`ProximityRepository.currentProximityTargetId` equals the target being registered, and `.unknown`
+otherwise. That covers a switch to a different target and a first registration whose persisted
+state belongs to a worksite that is no longer active. `DefaultAppContainer` wires both closures,
+and the coordinator's initializer has no default for either.
 
 `GeofenceEventRelay` is the launch task. Its `run()` iterates `events()`, which maps `.satisfied`
 to `entered` and `.unsatisfied` to `exited`, logs `.unmonitored`, and ignores `.unknown`. It
@@ -208,12 +223,16 @@ the registration design is in
 
 A region event can relaunch the app before the first unlock after boot, when the protected files
 cannot be read. `DefaultAttendanceRepository`, `DefaultWorkLocationRepository`,
-`DefaultLocationPermissionRepository`, and `ProximityRepository` then seed empty and refuse to
-write over the real data. When `ProtectedDataSignal` fires, each `reseed()` reads the entry,
+`DefaultLocationPermissionRepository`, `DefaultPrivacySettingsStore`, and `ProximityRepository`
+then seed empty or default state and refuse to write over the real data. Each uses
+`DegradedPersistence` for the latch and the subscription
+([storage-and-proximity.md](storage-and-proximity.md#adding-a-persisted-repository)). When `ProtectedDataSignal` fires, each `reseed()` reads the entry,
 merges it with what was committed in memory, and resumes writing. For proximity, a stored
 `inside` with an in-memory `outside` for the same target emits the `departed` that was missed.
 The merge rule for each key is in
-[ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-re-seeding-when-protected-data-becomes-available).
+[ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-re-seeding-when-protected-data-becomes-available),
+and the `privacy_settings` rule is in its
+[next amendment](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-one-degraded-persistence-helper-and-a-fifth-store).
 
 ---
 
@@ -230,11 +249,12 @@ wait with `settle` and `quiesce`, never with a sleep.
 | `Location/Tracking/LocationPowerPolicyTests.swift` | the cadence for each proximity state |
 | `Location/Tracking/LocationProducerTests.swift` | every access and worksite combination |
 | `Location/Tracking/LocationStateRepositoryTests.swift` | replay and status dedupe |
-| `Location/Tracking/LocationTrackingControllerTests.swift` | the session confirming `backgroundActive`, one stream, downgrade, stale confirmations, `stop()`, `revalidate()`, reopening an ended stream, no leak |
+| `Location/Tracking/LocationTrackingControllerTests.swift` | the session confirming `backgroundActive`, one stream, downgrade, stale confirmations, `stop()`, `revalidate()`, reopening an ended stream by the next `sync` or `revalidate()`, no leak |
 | `Location/Tracking/ForegroundLocationCollectorTests.swift` | one stream per accuracy tier, filter swaps, reopening, `stop()`, no leak |
-| `Geofence/RegionRegistrationPlanTests.swift` | the idempotence rule |
+| `UI/LocationViewModelTests.swift` | starting the collector only for the `.foreground` producer, stopping it on upgrade, loss of access, and release, reopening on activation, and the tracking display ignoring `TrackingStatus` |
+| `Geofence/RegionRegistrationPlanTests.swift` | the idempotence rule, the geometry tolerance, replacing an `.unmonitored` record |
 | `Geofence/GeofenceEventRelayTests.swift` | transitions reaching proximity, target switches, cancellation |
-| `Coordination/LocationFeatureCoordinatorTests.swift` | the reconcile for each input, cancellation of a reconcile in flight, registration failure, the proximity pipeline, seeding, activation revalidating the session |
+| `Coordination/LocationFeatureCoordinatorTests.swift` | the reconcile for each input, cancellation of a reconcile in flight, registration failure, the proximity pipeline, seeding by `currentProximityTargetId` (including the first registration of a run and no recorded target), activation revalidating the session, and an activation after a permission drop doing no work |
 | `Coordination/AppGraphStartupPlacementTests.swift` | the relay running at launch with no foreground, and the coordinator waiting for the gate, through the real `DefaultAppContainer` |
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendanceTests/`. The re-seed tests live in each
@@ -266,13 +286,12 @@ change to them validated.
 
 | Id | Severity | Issue | Fix |
 | --- | --- | --- | --- |
-| M4 | Medium | Nobody has confirmed that a healthy `CLBackgroundActivitySession` emits a diagnostic on iOS 18. If it does not, the status never reaches `backgroundActive` | verify on an iOS 18 device before item 4 consumes `TrackingStatus` |
-| M8 | Medium | The degraded-persistence latch and the re-seed subscription are copied into four repositories, and `ProximityRepository` subscribes for its whole lifetime instead of only while degraded | extract a `DegradedPersistence` helper, and subscribe proximity only while degraded |
+| M4 | Medium | Nobody has confirmed that a healthy `CLBackgroundActivitySession` emits a diagnostic on iOS 18. If it does not, `TrackingStatus` never reaches `backgroundActive`. The UI no longer depends on it, because the tracking display comes from `LocationProducer.select` | verify on an iOS 18 device. Still unverified |
 | M9 | Medium | The background producer (T3) is a continuous `liveUpdates(.default)` stream. The 120 s interval only filters | redesign it on significant-change monitoring |
-| Minor 1 | Minor | The coordinator's first registration in a run passes global proximity as the seed without checking which target that state belongs to | expose `ProximityRepository`'s current proximity target id, seed only when it matches, and drop `lastRegisteredTargetId` |
-| Minor 2 | Minor | A same-geometry `CLMonitor` record in `.unmonitored` state is left untouched, so it stays unmonitored | add the last state to `RegionRegistrationPlan.Existing` and treat `.unmonitored` as changed |
-| Minor 3 | Minor | If M4 fails, every activation recreates the session | track an `awaitingFirstDiagnostic` flag |
-| Minor 4 | Minor | `revalidate()` acts on the producer chosen by the last `sync` | have the coordinator check the current access level before calling it |
-| Minor 5 | Minor | `RegionRegistrationPlan` compares geometry with exact `Double` equality | compare with an epsilon of 1e-7 degrees and 0.01 m |
-| Minor 6 | Minor | No coordinator test covers seeding after a switch from worksite A to B expecting `.unknown` | add it. <!-- TODO(developer): `theRegionIsSeededFromTheKnownProximityForTheSameTarget` already asserts `[.inside, .unknown]` for an A to B switch within one run. Confirm whether this item means a different case, such as the first registration of a run (Minor 1). --> |
-| Minor 7 | Minor | No controller test covers `finish()` on the background stream followed by `revalidate()` opening a second stream. `aStreamThatEndedIsReopenedByTheNextSync` covers only `sync` | add the test |
+| Minor 3 | Minor | If M4 fails, every activation recreates the session | track an `awaitingFirstDiagnostic` flag. Blocked on M4 |
+
+M8 (one `DegradedPersistence` helper, proximity subscribed only while degraded) and Minors 1, 2,
+4, 5, 6, and 7 are resolved. The fixes are described in this guide, in
+[storage-and-proximity.md](storage-and-proximity.md), and in the 2026-12-03 amendments to
+[ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-one-degraded-persistence-helper-and-a-fifth-store)
+and [ADR 0003](../architecture/decisions/0003-clmonitor-region-monitoring.md#amendment-2026-12-03-geometry-tolerance-and-unmonitored-records).

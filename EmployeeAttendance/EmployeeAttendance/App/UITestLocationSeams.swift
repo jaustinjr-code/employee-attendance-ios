@@ -14,10 +14,27 @@ final class UITestGeofenceRegistrar: GeofenceRegistrar {
     }
 }
 
-/// A `LocationTracker` for UI tests: no location update ever starts and no fix is ever delivered.
+/// A `LocationTracker` for UI tests: no real location update ever starts. By default no fix is ever
+/// delivered. With `-uiTestingLocation <lat>,<lon>` every stream yields that one fixed fix as soon as
+/// it is opened, then stays open, so distance, proximity, and "capture current location" are
+/// deterministic.
 final class UITestLocationTracker: LocationTracker {
+    private let fix: UITestFix?
+
+    init(fix: UITestFix? = nil) {
+        self.fix = fix
+    }
+
     func locationUpdates(config: LocationRequestConfig) -> AsyncStream<LocationSample> {
-        AsyncStream { _ in }
+        let fix = fix
+        return AsyncStream { continuation in
+            if let fix {
+                continuation.yield(LocationSample(
+                    latitude: fix.latitude, longitude: fix.longitude, horizontalAccuracyMeters: 12, timestamp: Date()
+                ))
+            }
+            // Never finishes: the stream ends when its consumer stops iterating.
+        }
     }
 }
 

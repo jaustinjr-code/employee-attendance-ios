@@ -88,3 +88,43 @@ Consequences:
   ([M8](../../features/location-tracking.md#known-issues-and-follow-ups)).
 - The re-seed paths are unit-tested with `FakeProtectedDataSignal` and
   `InMemorySecureStore.setUnavailable(_:forKey:)`. A real locked relaunch is unverified on a device.
+
+## Amendment (2026-12-03): one degraded-persistence helper, and a fifth store
+
+The decision is unchanged. This supersedes two statements in the previous amendment: that
+`ProximityRepository` subscribes to the signal for its whole lifetime, and that the four copies of
+the latch are a carried follow-up (M8). M8 is resolved.
+
+`Storage/DegradedPersistence.swift` now holds the latch and the subscription that each store used
+to copy. Its API:
+
+| Member | What it does |
+| --- | --- |
+| `load(_:forKey:from:logger:)` | reads the key. Returns the value, or `nil` when there is none. When `SecureStore.load` throws `unavailable` it latches `canPersist` to false and returns `nil`. It does not subscribe |
+| `watchIfDegraded(onRecover:)` | subscribes to `ProtectedDataSignal` only when `load` latched. A store calls it last in `init` |
+| `watch(onRecover:)` | subscribes without reading or changing the latch, for an owner whose latch lives elsewhere |
+| `recover()` | sets `canPersist` back to true and drops the subscription. Safe when not degraded |
+| `canPersist`, `isDegraded` | the latch a store checks before every write, and its negation |
+
+The helper owns no merge rule. Each store keeps its own `reseed()`, which reads the key, merges,
+and calls `recover()` on success.
+
+`DefaultAttendanceRepository`, `DefaultWorkLocationRepository`,
+`DefaultLocationPermissionRepository`, and `DefaultPrivacySettingsStore` use `load`,
+`watchIfDegraded`, and `recover`. `ProximityRepository` uses only `watch` and `recover`, because its
+write-skip latch lives in `SecureProximityStateStore`. It subscribes only when
+`SecureProximityStateStore.isDegraded` is true after seeding, so it no longer holds a subscription
+for its whole lifetime.
+
+`DefaultPrivacySettingsStore` is the fifth store on the shared `ProtectedDataSignal`. Its merge rule
+joins the table in the previous amendment:
+
+| Key | Merge rule |
+| --- | --- |
+| `privacy_settings` | a value the user set while degraded wins, because it is newer, and is written. Otherwise the stored value is adopted. With no stored value the default (`reverseGeocodeEnabled = true`) stays |
+
+Its `clearAll()` removes the entry and calls `recover()`, as the attendance and worksite
+repositories do.
+
+`FakeProtectedDataSignal.activeSubscriptionCount` lets a test assert that a store holds a
+subscription only while degraded (`Storage/DegradedPersistenceTests.swift`).

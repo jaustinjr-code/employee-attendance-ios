@@ -10,7 +10,17 @@ final class UITestAppContainer: AppContainer {
 
     /// - Parameter access: the location authorization the run starts with. Defaults to the
     ///   `-uiTestingAccess` launch argument (`always` when absent).
-    init(now: @escaping () -> Date = { Date() }, access: UITestAccess = .fromLaunchArguments()) {
+    /// - Parameters:
+    ///   - fix: the one location fix every stream yields, or nil for none (`-uiTestingLocation`).
+    ///   - worksites: registered before the app starts, the first active (`-uiTestingWorksite`).
+    ///   - attendance: attendance recorded before the app starts (`-uiTestingAttendance`).
+    init(
+        now: @escaping () -> Date = { Date() },
+        access: UITestAccess = .fromLaunchArguments(),
+        fix: UITestFix? = .fromLaunchArguments(),
+        worksites: [WorkLocation] = UITestWorksiteSeed.fromLaunchArguments(),
+        attendance: UITestAttendanceSeed? = .fromLaunchArguments()
+    ) {
         let store = InMemorySecureStore()
         secureStore = store
         base = DefaultAppContainer(
@@ -18,12 +28,21 @@ final class UITestAppContainer: AppContainer {
             now: now,
             makeLocationAuthorizer: { UITestLocationAuthorizer(access: access) },
             makeNotificationAuthorizer: { UITestNotificationAuthorizer() },
-            makeLocationTracker: { UITestLocationTracker() },
+            makeLocationTracker: { UITestLocationTracker(fix: fix) },
             makeBackgroundSession: { UITestBackgroundLocationSession() },
             makeGeofenceRegistrar: { UITestGeofenceRegistrar() },
             makeProtectedDataSignal: { UITestProtectedDataSignal() },
-            makeActivationSignal: { UITestActivationSignal() }
+            makeActivationSignal: { UITestActivationSignal() },
+            makeAddressGeocoder: { UITestAddressGeocoder() },
+            makeAddressAutocomplete: { UITestAddressAutocomplete() }
         )
+        worksites.forEach(base.workLocationRepository.registerWorkLocation)
+        if attendance == .autoClockOut {
+            let id = base.workLocationRepository.currentActiveWorkLocation?.id ?? AttendanceLocationID.generalTimeclock
+            let clockedIn = now().addingTimeInterval(-3600)
+            base.attendanceRepository.recordClockIn(locationId: id, source: .auto, at: clockedIn)
+            base.attendanceRepository.recordClockOut(locationId: id, source: .auto, at: clockedIn.addingTimeInterval(1800))
+        }
     }
 
     var attendanceRepository: any AttendanceRepository { base.attendanceRepository }
@@ -33,6 +52,16 @@ final class UITestAppContainer: AppContainer {
     var foregroundGate: any ForegroundGate { base.foregroundGate }
     var locationStateRepository: any LocationStateRepository { base.locationStateRepository }
     var locationTracker: any LocationTracker { base.locationTracker }
+    var addressGeocoder: any AddressGeocoder { base.addressGeocoder }
+    var addressAutocomplete: any AddressAutocomplete { base.addressAutocomplete }
+    /// The production store over the in-memory `SecureStore`, so a run starts at the default
+    /// (reverse geocoding on) and nothing persists. No platform seam is involved, so there is no fake.
+    var privacySettingsStore: any PrivacySettingsStore { base.privacySettingsStore }
+
+    func makeForegroundLocationCollector() -> any ForegroundLocationCollector {
+        // The production collector over the fake tracker, so the real start and stop policy runs.
+        base.makeForegroundLocationCollector()
+    }
 
     func makeAppStartup() -> AppStartup {
         // The same placement as production. Every platform seam underneath is a UI-test fake, so the

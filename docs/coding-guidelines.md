@@ -52,6 +52,10 @@ These are the rules a change is reviewed against. Each rule states its reason. R
 
 - A screen is a container view that owns or receives the view model, plus a stateless content view
   that takes `UiState` and closures.
+- A view model that two destinations share is created once in `RootView`'s `ViewModels` holder. A
+  view model for one pushed screen is built through `LazyViewModelHost`, as the worksite list and
+  form are. Reason: `navigationDestination(for:)` re-runs on every root re-render, so a view model
+  built inline there is rebuilt and its state lost.
 - Every content view and component has `#Preview("Light")` and `#Preview("Dark")` (the second with
   `.preferredColorScheme(.dark)`). A component with only a light preview is incomplete.
 - Colors, fonts, and spacing come from `UI/Theme/`. No literal `Color(red:green:blue:)` or
@@ -94,6 +98,9 @@ The floor is WCAG 2.2 AA plus Apple's Human Interface Guidelines.
   shares the `AppLog.subsystem` subsystem. Reason: one subsystem filters the app's whole log stream.
 - Coordinates, addresses, and worksite names are interpolated with `privacy: .private`.
 - Sensitive data is stored only through `SecureStore`. Never `UserDefaults`.
+- User preferences go through `SecureStore` too, never `UserDefaults` (`DefaultPrivacySettingsStore`).
+  Reason: Android keeps them in encrypted preferences, and `UserDefaults` is a required-reason API
+  that would add a privacy manifest entry.
 - Every required-reason API you call is declared in `PrivacyInfo.xcprivacy` in the same change.
 
 ---
