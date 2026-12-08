@@ -95,10 +95,30 @@ struct LocationViewModelTests {
         #expect(rig.collector.isCollecting)
     }
 
-    @Test func collectorNeverRunsUnderAlways() throws {
+    @Test func underAlwaysTheCollectorRunsAlongsideSignificantChangeWhileTheSceneIsActive() throws {
         let rig = makeRig(access: .always, worksites: [try office()])
-        #expect(rig.collector.startCount == 0)
+        #expect(rig.collector.startCount == 1)
+        #expect(rig.collector.isCollecting)
+    }
+
+    @Test func theCollectorStopsWhenTheSceneIsNotActiveAndRestartsWhenItIs() throws {
+        for access in [LocationAccessLevel.whenInUse, .always] {
+            let rig = makeRig(access: access, worksites: [try office()])
+            #expect(rig.collector.isCollecting)
+            rig.viewModel.onSceneBecameInactive()
+            #expect(!rig.collector.isCollecting)
+            rig.viewModel.onSceneBecameActive()
+            #expect(rig.collector.isCollecting)
+        }
+    }
+
+    @Test func aChangeWhileTheSceneIsInactiveDoesNotStartTheCollector() throws {
+        let rig = makeRig(access: .whenInUse)
+        rig.viewModel.onSceneBecameInactive()
+        rig.workLocations.registerWorkLocation(try office())
         #expect(!rig.collector.isCollecting)
+        rig.viewModel.onSceneBecameActive()
+        #expect(rig.collector.isCollecting)
     }
 
     @Test func collectorDoesNotRunWithoutAWorksiteOrAccess() throws {
@@ -114,12 +134,11 @@ struct LocationViewModelTests {
         #expect(!rig.collector.isCollecting)
     }
 
-    @Test func upgradingToAlwaysStopsTheCollectorSoNoSecondStreamRuns() throws {
+    @Test func changingBetweenWhileUsingAndAlwaysKeepsTheOneCollectorRunning() throws {
         let rig = makeRig(access: .whenInUse, worksites: [try office()])
         #expect(rig.collector.isCollecting)
         rig.permission.setPermission(LocationPermissionState(accessLevel: .always, isPrecise: true))
-        #expect(!rig.collector.isCollecting)
-        // And back: a downgrade to While Using restarts it.
+        #expect(rig.collector.isCollecting)
         rig.permission.setPermission(LocationPermissionState(accessLevel: .whenInUse, isPrecise: true))
         #expect(rig.collector.isCollecting)
     }
@@ -145,7 +164,7 @@ struct LocationViewModelTests {
         #expect(rig.collector.startCount == 2) // `start()` itself ignores an open stream.
         let always = makeRig(access: .always, worksites: [try office()])
         always.viewModel.onSceneBecameActive()
-        #expect(always.collector.startCount == 0)
+        #expect(always.collector.startCount == 2)
     }
 
     @Test func droppingTheViewModelStopsTheCollector() throws {

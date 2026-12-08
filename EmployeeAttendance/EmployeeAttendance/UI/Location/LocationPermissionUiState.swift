@@ -5,10 +5,13 @@ import Foundation
 struct LocationPermissionUiState: Equatable {
     var permission: LocationPermissionState = .notDetermined
     var promptState = LocationPermissionPromptState()
+    /// A worksite is active. The Always upgrade is offered only then (App Review 5.1.5: ask for access
+    /// when the feature needs it).
+    var hasActiveWorksite = false
 
     /// The rationale dialog to display, or nil. Policy lives in `computePrompt` (Android parity).
     var visiblePrompt: LocationPermissionPrompt? {
-        Self.computePrompt(permission: permission, dismissed: promptState.dismissedPrompts)
+        Self.computePrompt(permission: permission, dismissed: promptState.dismissedPrompts, hasActiveWorksite: hasActiveWorksite)
     }
 
     /// Whether to surface the persistent "limited access" notice.
@@ -35,13 +38,14 @@ struct LocationPermissionUiState: Equatable {
 
     /// Which rationale prompt, if any, applies. `enableForeground` while nothing is granted and not
     /// dismissed. `upgradeToAlways` only from While Using (iOS models Always as a separate grant, so
-    /// the upgrade always exists) and not dismissed.
+    /// the upgrade always exists), not dismissed, and only once a worksite is active.
     static func computePrompt(
         permission: LocationPermissionState,
-        dismissed: Set<LocationPermissionPrompt>
+        dismissed: Set<LocationPermissionPrompt>,
+        hasActiveWorksite: Bool
     ) -> LocationPermissionPrompt? {
         if !permission.isGranted, !dismissed.contains(.enableForeground) { return .enableForeground }
-        if permission.isDegraded, !dismissed.contains(.upgradeToAlways) { return .upgradeToAlways }
+        if permission.isDegraded, hasActiveWorksite, !dismissed.contains(.upgradeToAlways) { return .upgradeToAlways }
         return nil
     }
 }

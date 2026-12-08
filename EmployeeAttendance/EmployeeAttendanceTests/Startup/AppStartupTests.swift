@@ -5,6 +5,14 @@ import UIKit
 
 @MainActor
 struct AppStartupTests {
+    /// A task that runs a closure, for the long-running case.
+    @MainActor private final class LoopTask: StartupTask {
+        let name = "loop"
+        private let operation: @MainActor () async -> Void
+        init(operation: @escaping @MainActor () async -> Void) { self.operation = operation }
+        func run() async throws { await operation() }
+    }
+
     private struct Boom: Error {}
 
     @Test func foregroundWorkDoesNotRunAtLaunch() async {
@@ -74,7 +82,7 @@ struct AppStartupTests {
     @Test func stopCancelsLongRunningTasks() async {
         let gate = FakeForegroundGate()
         var observedCancellation = false
-        let loop = ClosureStartupTask(name: "loop") {
+        let loop = LoopTask {
             while !Task.isCancelled { await Task.yield() }
             observedCancellation = true
         }

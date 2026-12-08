@@ -133,6 +133,17 @@
         }
       }
     },
+    "attendance.notification.hiddenPreview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendance update"
+          }
+        }
+      }
+    },
     "attendance.status.clockedIn %@": {
       "extractionState": "manual",
       "localizations": {
@@ -162,6 +173,105 @@
           "stringUnit": {
             "state": "translated",
             "value": "Attendance"
+          }
+        }
+      }
+    },
+    "intro.wordmark.overline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EMPLOYEE"
+          }
+        }
+      }
+    },
+    "intro.wordmark.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendance"
+          }
+        }
+      }
+    },
+    "legal.loading.accessibilityLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading"
+          }
+        }
+      }
+    },
+    "legal.privacyPolicy.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How Employee Attendance uses and protects your information."
+          }
+        }
+      }
+    },
+    "legal.privacyPolicy.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy Policy"
+          }
+        }
+      }
+    },
+    "legal.support.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location permissions, automatic clock in, and how to reach us."
+          }
+        }
+      }
+    },
+    "legal.support.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Help and Support"
+          }
+        }
+      }
+    },
+    "legal.title.fallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legal"
+          }
+        }
+      }
+    },
+    "legal.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This document isn’t available right now. Please try again later."
           }
         }
       }
@@ -518,17 +628,6 @@
         }
       }
     },
-    "main.profileButton.label": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Profile"
-          }
-        }
-      }
-    },
     "main.settingsButton.label": {
       "extractionState": "manual",
       "localizations": {
@@ -738,6 +837,17 @@
         }
       }
     },
+    "settings.legal.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legal"
+          }
+        }
+      }
+    },
     "settings.privacy.title": {
       "extractionState": "manual",
       "localizations": {
@@ -767,6 +877,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Look up address from location"
+          }
+        }
+      }
+    },
+    "settings.support.contact": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contact Support"
           }
         }
       }
@@ -1130,6 +1251,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add Worksite"
+          }
+        }
+      }
+    },
+    "worksites.remove.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "worksites.remove.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "worksites.remove.message %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@ from your worksites? This can’t be undone."
+          }
+        }
+      }
+    },
+    "worksites.remove.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Worksite?"
           }
         }
       }

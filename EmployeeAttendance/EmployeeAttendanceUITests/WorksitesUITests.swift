@@ -98,11 +98,28 @@ final class WorksitesUITests: XCTestCase {
         let app = UITestSupport.launch(worksites: 2, withFix: false)
         openWorksites(app)
         app.buttons.matching(identifier: ID.remove).firstMatch.tap()
+        let confirmRemove = app.alerts.buttons["worksites.remove.confirm"].firstMatch
+        XCTAssertTrue(confirmRemove.waitForExistence(timeout: 5))
+        // The alert names the worksite it would remove.
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Test HQ")).count > 0)
+        confirmRemove.tap()
         let one = NSPredicate { _, _ in app.staticTexts.matching(identifier: ID.rowName).count == 1 }
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: one, object: nil)], timeout: 5), .completed)
         // The survivor became active.
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: ID.activeMarker).count, 1)
         XCTAssertEqual(app.buttons.matching(identifier: ID.setActive).count, 0)
+    }
+
+    func testCancellingARemovalKeepsTheWorksite() {
+        let app = UITestSupport.launch(worksites: 2, withFix: false)
+        openWorksites(app)
+        app.buttons.matching(identifier: ID.remove).firstMatch.tap()
+        let cancel = app.alerts.buttons["worksites.remove.cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        let gone = NSPredicate(format: "exists == false")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.alerts.firstMatch)], timeout: 5), .completed)
+        XCTAssertEqual(app.staticTexts.matching(identifier: ID.rowName).count, 2)
     }
 
     // MARK: switching while clocked in (W2)

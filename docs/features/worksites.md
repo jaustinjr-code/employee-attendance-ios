@@ -14,8 +14,8 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
 | File | Role |
 | --- | --- |
-| `UI/Worksites/WorksitesView.swift`, `WorksitesContentView.swift`, `WorksiteRowView.swift` | the list: container, stateless body with the switch confirmation alert, and one row |
-| `UI/Worksites/WorksitesViewModel.swift`, `WorksitesUiState.swift` | list state, set active, remove, and the pending switch (W1, W2) |
+| `UI/Worksites/WorksitesView.swift`, `WorksitesContentView.swift`, `WorksiteRowView.swift` | the list: container, stateless body with the remove and switch confirmation alerts, and one row |
+| `UI/Worksites/WorksitesViewModel.swift`, `WorksitesUiState.swift` | list state, set active, the pending removal, and the pending switch (W1, W2) |
 | `UI/Worksites/WorksiteRegistrationView.swift`, `WorksiteRegistrationContentView.swift` | the Add Worksite form: container with the VoiceOver announcements, and stateless body |
 | `UI/Worksites/WorksiteRegistrationViewModel.swift`, `WorksiteRegistrationUiState.swift` | capture, lookups, validation, and save (W3). The UI state file also holds `CaptureMode`, `CaptureError`, `CaptureStatus`, and `RegistrationField` |
 | `UI/Worksites/RegistrationField+Presentation.swift`, `CaptureError+Presentation.swift`, `RadiusOption+Presentation.swift` | the copy for each field error, capture error, and radius preset |
@@ -38,13 +38,16 @@ saved.
 `AttendanceRepository.attendance` into `WorksitesUiState`. Each row shows the name, the address,
 the radius in the user's measurement system, and a Remove button. The active row carries a
 checkmark icon and the word Active, so the state is never conveyed by color alone. Every other row
-has a Set Active button.
+has a Set Active button. The row and the registration form's capture line lay out through
+`AdaptiveStack`, side by side at standard text sizes and stacked at accessibility sizes, so nothing
+truncates at AX5. A pending removal is kept across list updates only while that worksite still
+exists.
 
 | Action | Effect |
 | --- | --- |
 | Set Active on an inactive row, not clocked in | `setActiveWorkLocation(id:)` at once |
 | Set Active on an inactive row, clocked in at the active worksite | parks the request in `uiState.pendingSwitch` and shows the confirmation alert |
-| Remove | `removeWorkLocation(id:)` at once, with no confirmation. Removing the active worksite falls back to the first remaining one (W8) |
+| Remove | `onRemove(id:)` parks the worksite in `uiState.pendingRemoval` and shows an alert naming it, with Cancel (`worksites.remove.cancel`) and Remove (`worksites.remove.confirm`). Nothing is removed until `onConfirmRemove(id:)` calls `removeWorkLocation(id:)`. Removing the active worksite falls back to the first remaining one (W8). Android removes at once. iOS asks because removal cannot be undone (WCAG 3.3.4, parity W1) |
 
 Changing the active worksite moves the region with it. After a switch, the first fix or region
 event for the new worksite clears the proximity state to `unknown` with no event. Removing the last
@@ -215,17 +218,17 @@ characters.
 
 The tests find the registration form's mode picker by its identifier, `worksite.registration.mode`
 (`app.segmentedControls[ID.modePicker]`), and tap its second segment for address mode, so they do
-not depend on the segment's visible text. The switch alert's buttons are queried by identifier too
-(`app.alerts.buttons[ID.switchConfirm]`).
+not depend on the segment's visible text. The switch and remove alerts' buttons are queried by
+identifier too (`app.alerts.buttons[ID.switchConfirm]`).
 
 | Test | Covers |
 | --- | --- |
-| `EmployeeAttendanceTests/UI/WorksitesViewModelTests.swift` | the list and active marker, set active, remove and fallback, the switch confirmation and its "Clocked out at X" notification, its cancellation, and when a pending switch is dropped, release of the view model |
+| `EmployeeAttendanceTests/UI/WorksitesViewModelTests.swift` | the list and active marker, set active, remove asking first, cancelling it, an unknown id asking nothing, confirming it and the fallback, the switch confirmation and its "Clocked out at X" notification, its cancellation, and when a pending switch is dropped, release of the view model |
 | `EmployeeAttendanceTests/UI/WorksiteRegistrationViewModelTests.swift` | the starting mode, capture with its single stream, timeout, and failure, the reverse-geocode setting, find address, lookup errors, stale and cancelled results, the autocomplete bias and one-shot fix (including one cancelled by a mode change and asked for again), suggestions, save and validation, cancellation on disappear, release |
 | `EmployeeAttendanceTests/Location/Registration/AddressLookupTests.swift` | address line formatting, error mapping, blank queries, the bias region, the 3-character minimum, `clear()`, unknown suggestions, no leak with a pending search |
 | `EmployeeAttendanceTests/Location/Registration/CancellableLookupTests.swift` | exactly-once delivery, failures, cancellation before and during a lookup, a callback after cancel |
 | `EmployeeAttendanceTests/Settings/PrivacySettingsStoreTests.swift` | the default, persistence, `clearAll()`, the degraded and re-seed paths |
-| `EmployeeAttendanceUITests/WorksitesUITests.swift` | the empty list, the active marker and set active, remove, the switch confirmation and its cancellation, registering by suggestion, by find address, and by current location, an address that is not found, starting in address mode without access, the empty-form errors |
+| `EmployeeAttendanceUITests/WorksitesUITests.swift` | the empty list, the active marker and set active, remove after confirming, cancelling a removal, the switch confirmation and its cancellation, registering by suggestion, by find address, and by current location, an address that is not found, starting in address mode without access, the empty-form errors |
 
 ---
 

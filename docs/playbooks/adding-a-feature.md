@@ -22,7 +22,8 @@ behavior and the iOS structure, not the Kotlin shape.
 
 1. **Model.** A `struct` that is `Sendable`, `Codable` where it is stored, and `Equatable`.
    Validate in a throwing `init` and throw a typed error. Add a projection function when another
-   layer needs a different shape (`WorkLocation.geofenceTarget()`).
+   layer needs a different shape (`WorkLocation.geofenceTarget()`). A projection that can fail
+   returns an optional and logs, so callers skip the value instead of crashing.
 2. **Seam.** Anything that touches Core Location, UserNotifications, MapKit, `UIApplication`, or
    the file system gets a protocol in the same file as its default implementation
    (`LocationTracker.swift` holds `protocol LocationTracker` and `CoreLocationTracker`).
@@ -59,11 +60,13 @@ behavior and the iOS structure, not the Kotlin shape.
    `navigationDestination(for:)`. Build a view model that only that screen uses through
    `LazyViewModelHost` ([coding-guidelines.md](../coding-guidelines.md#views-and-previews)).
 9. **Info.plist and capabilities.** Purpose strings are `INFOPLIST_KEY_*` build settings on the
-   app target. Array keys such as background modes go in `Info.plist`. See "Adding an Info.plist
-   key" below.
+   app target. Dictionary and array keys go in `Info.plist`. See "Adding an Info.plist key" below.
 10. **Tests**, per [testing.md](testing.md).
 11. **Docs.** Flip the parity row to `Built`, update the overview package map status, and add or
-    update `docs/features/<feature>.md`.
+    update `docs/features/<feature>.md`. If the feature stores, sends, or deletes user data, or
+    posts a notification, update `Resources/Legal/privacy_policy.md`
+    ([legal.md](../features/legal.md#keeping-the-privacy-policy-true)) and recheck
+    [app-store-readiness.md](app-store-readiness.md).
 
 ---
 
@@ -81,15 +84,18 @@ second language is added, localize them by extracting an `InfoPlist.xcstrings` c
 change. The reasoning is in
 [coding-guidelines.md](../coding-guidelines.md#strings-and-localization).
 
-Array keys go in the real file, `EmployeeAttendance/EmployeeAttendance/Info.plist`. Today it holds
-only `UIBackgroundModes` = `location`. Add your key to that file, and keep it to keys that cannot
+Dictionary and array keys go in the real file, `EmployeeAttendance/EmployeeAttendance/Info.plist`.
+Today it holds only `UILaunchScreen`. Add your key to that file, and keep it to keys that cannot
 be `INFOPLIST_KEY_*` settings. Xcode merges the file with the generated keys, because the target
 sets both `GENERATE_INFOPLIST_FILE = YES` and `INFOPLIST_FILE = EmployeeAttendance/Info.plist`, in
 Debug and Release. The file is listed in the synchronized root group's `membershipExceptions` so
 it is not also copied as a resource. Without that exception the build fails with "Multiple
 commands produce Info.plist". A new background mode or entitlement also changes
 [overview.md](../architecture/overview.md) and the `project.pbxproj` and `Info.plist` rows in
-[change-impact-map.md](change-impact-map.md).
+[change-impact-map.md](change-impact-map.md). The app declares no `UIBackgroundModes` on purpose
+([ADR 0005](../architecture/decisions/0005-significant-change-background-producer.md)), so adding
+one needs a new ADR, a privacy policy change, and a fresh pass through
+[app-store-readiness.md](app-store-readiness.md).
 
 ---
 
@@ -102,11 +108,13 @@ commands produce Info.plist". A new background mode or entitlement also changes
 | Compare `CLAuthorizationStatus` at a call site | use `LocationAccessLevel`'s derived booleans |
 | Build a view model per destination when it is meant to be shared | create it once in `RootView` |
 | Request authorization at launch, from `init`, or on a scene change | request only from a dialog-button tap (overview section 8) |
-| Start a background session at launch | put it behind `ForegroundGate` |
+| Request authorization or touch the region from a launch task | read the current grant only, and keep region work in the gated coordinator (overview section 8) |
+| Add `UIBackgroundModes` for a location stream | use region monitoring or significant-change monitoring (ADR 0005) |
 | Subscribe to a non-replaying stream inside a startup task's `run()` | subscribe in `prepare()`, which `AppStartup` calls before any task runs |
 | Subscribe a store to `ProtectedDataSignal` | conform it to `Reseedable` and list it in `protectedDataReseeder`, before proximity |
 | Set the notification center's delegate from a view or a gated task | install it in `installNotificationHandling()`, which `AppDelegate` calls during launch |
 | `await` inside a repository's read-modify-write | compute, then commit synchronously on the main actor |
 | Add a Swift package to solve a design problem | compose it from repository, seam, and view model, or ask first |
 | Hardcode a color or font | use `UI/Theme/` tokens |
+| Draw an in-app icon or add icon artwork | use an SF Symbol available on iOS 17. Brand art comes only from `design/brand/` |
 | Log a coordinate or address with default privacy | `logger.debug("\(lat, privacy: .private)")` |

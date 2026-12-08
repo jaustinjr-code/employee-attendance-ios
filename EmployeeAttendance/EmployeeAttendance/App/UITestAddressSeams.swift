@@ -43,19 +43,16 @@ final class UITestAddressAutocomplete: AddressAutocomplete {
     }
 }
 
-/// A `ClockNotifier` for UI tests: records every request and never posts, so no notification reaches the
-/// system and no authorization is involved.
+/// A `ClockNotifier` for UI tests: posts nothing and requests no authorization, so no notification
+/// reaches the system.
 final class UITestClockNotifier: ClockNotifier {
-    private(set) var posted: [ClockNotificationRequest] = []
-    private(set) var removeAllCount = 0
-
     func registerCategories() {}
+    func post(_ request: ClockNotificationRequest) async {}
+    func removeAll() async {}
+}
 
-    func post(_ request: ClockNotificationRequest) async {
-        posted.append(request)
-    }
-
-    func removeAll() async {
-        removeAllCount += 1
-    }
+/// A `CacheCleaner` for UI tests: removes nothing. The real one empties the app's Caches directory, which
+/// on the simulator is the installed app's real one.
+final class UITestCacheCleaner: CacheCleaner {
+    func clearAll() {}
 }

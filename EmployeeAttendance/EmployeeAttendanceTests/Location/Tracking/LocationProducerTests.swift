@@ -13,4 +13,13 @@ struct LocationProducerTests {
     func selectsExactlyOneProducer(access: LocationAccessLevel, worksite: Bool, expected: LocationProducer) {
         #expect(LocationProducer.select(access: access, hasActiveWorksite: worksite) == expected)
     }
+
+    @Test(arguments: [
+        (LocationProducer.foreground, true, true), (.foreground, false, false),
+        (.background, true, true), (.background, false, false),
+        (.none, true, false), (.none, false, false),
+    ])
+    func theForegroundCollectorRunsOnlyWhileASceneIsActive(producer: LocationProducer, sceneIsActive: Bool, expected: Bool) {
+        #expect(producer.shouldRunForegroundCollector(sceneIsActive: sceneIsActive) == expected)
+    }
 }

@@ -93,8 +93,20 @@ final class WorksitesViewModel {
         uiState.pendingSwitch = nil
     }
 
+    /// The user asked to remove `id`. Asks first and removes nothing.
     func onRemove(id: String) {
+        guard let worksite = uiState.worksites.first(where: { $0.id == id }) else { return }
+        uiState.pendingRemoval = .init(id: id, name: worksite.name)
+    }
+
+    /// The user confirmed the removal.
+    func onConfirmRemove(id: String) {
         workLocationRepository.removeWorkLocation(id: id)
+        uiState.pendingRemoval = nil
+    }
+
+    func onDismissRemove() {
+        uiState.pendingRemoval = nil
     }
 
     private func apply(worksites: [WorkLocation], active: WorkLocation?, attendance: [String: LocationAttendance]) {
@@ -110,6 +122,9 @@ final class WorksitesViewModel {
            pending.targetId != updated.activeId,
            worksites.contains(where: { $0.id == pending.targetId }) {
             updated.pendingSwitch = pending
+        }
+        if let pending = uiState.pendingRemoval, worksites.contains(where: { $0.id == pending.id }) {
+            updated.pendingRemoval = pending
         }
         if updated != uiState { uiState = updated }
     }

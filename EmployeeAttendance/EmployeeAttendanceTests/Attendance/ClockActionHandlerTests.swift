@@ -152,6 +152,18 @@ struct ClockActionHandlerTests {
         #expect(try #require(categories[ClockNotificationIdentifiers.confirmCategory]).actions.map(\.identifier)
             == [ClockNotificationIdentifiers.confirmAction, ClockNotificationIdentifiers.dismissAction])
         #expect(try #require(categories[ClockNotificationIdentifiers.recordedCategory]).actions.isEmpty)
+
+        // Undo and Confirm need the device unlocked; Dismiss does not.
+        let actions = categories.values.flatMap(\.actions)
+        for action in actions {
+            let needsUnlock = action.identifier != ClockNotificationIdentifiers.dismissAction
+            #expect(action.options.contains(.authenticationRequired) == needsUnlock)
+        }
+        // Every category hides the worksite name when previews are hidden.
+        for category in categories.values {
+            #expect(category.hiddenPreviewsBodyPlaceholder == ClockNotificationContent.hiddenPreviewPlaceholder)
+            #expect(!category.hiddenPreviewsBodyPlaceholder.isEmpty)
+        }
     }
 
     @Test func contentUsesTheKindsCategoryTitleAndPayload() {

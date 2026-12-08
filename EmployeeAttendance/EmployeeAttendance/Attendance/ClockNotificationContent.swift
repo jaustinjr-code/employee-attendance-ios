@@ -13,6 +13,7 @@ import Foundation
 /// | `attendance.notification.action.undo` | `Undo` |
 /// | `attendance.notification.action.confirm` | `Confirm` |
 /// | `attendance.notification.action.dismiss` | `Dismiss` |
+/// | `attendance.notification.hiddenPreview` | `Attendance update` |
 ///
 /// The values match the Android strings. The worksite name is personal data: it appears in the
 /// notification the user asked for, and is never logged without `privacy: .private`.
@@ -38,6 +39,12 @@ nonisolated enum ClockNotificationContent {
 
     static var confirmActionTitle: String {
         String(localized: "attendance.notification.action.confirm", defaultValue: "Confirm")
+    }
+
+    /// Shown instead of the title when the user hides notification previews on the lock screen, so the
+    /// worksite name stays private.
+    static var hiddenPreviewPlaceholder: String {
+        String(localized: "attendance.notification.hiddenPreview", defaultValue: "Attendance update")
     }
 
     static var dismissActionTitle: String {

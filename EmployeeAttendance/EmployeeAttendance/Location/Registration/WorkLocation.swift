@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Why a `WorkLocation` was rejected.
 nonisolated enum WorkLocationError: Error, Equatable {
@@ -64,13 +65,20 @@ nonisolated struct WorkLocation: Sendable, Equatable, Codable, Identifiable {
         )
     }
 
-    /// Projects this worksite down to the geometric target the proximity engine uses.
-    func geofenceTarget() -> GeofenceTarget {
+    /// Projects this worksite down to the geometric target the proximity engine uses, or `nil` if the
+    /// geometry is somehow invalid. That cannot happen for a value built through `init` (it ran the same
+    /// validation), but a worksite must never crash the app: a caller skips a `nil` one.
+    func geofenceTarget() -> GeofenceTarget? {
+        Self.target(id: id, latitude: latitude, longitude: longitude, radiusMeters: radiusMeters)
+    }
+
+    /// The projection itself, separate so the failure path is testable.
+    static func target(id: String, latitude: Double, longitude: Double, radiusMeters: Double) -> GeofenceTarget? {
         do {
             return try GeofenceTarget(id: id, latitude: latitude, longitude: longitude, radiusMeters: radiusMeters)
         } catch {
-            // Unreachable: this value passed the same validation in `init`.
-            preconditionFailure("validated WorkLocation produced an invalid GeofenceTarget: \(error)")
+            AppLog.logger("WorkLocation").error("worksite has invalid geometry; skipping it: \(String(describing: error), privacy: .private)")
+            return nil
         }
     }
 }

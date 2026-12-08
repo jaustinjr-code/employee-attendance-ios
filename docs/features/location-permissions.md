@@ -2,11 +2,11 @@
 
 The permission flow reads the app's location authorization, shows a rationale sheet before any
 system prompt, and asks the system only when the user taps that sheet's confirm button. It
-delivers parity rows P1 to P5, P7, P8, N9, and F5, with P6 built but partly divergent. The grant
+delivers parity rows P1 to P5, P7, P8, N9, and F5, with P4 and P6 built but divergent. The grant
 is read by `LocationViewModel`, which picks the home screen's location control and runs the
 foreground producer ([attendance-home.md](attendance-home.md#the-location-control)), and by
-`LocationFeatureCoordinator`, which picks the background producer and registers the region from it
-([location-tracking.md](location-tracking.md)).
+`LocationFeatureCoordinator` and `TrackingLaunchTask`, which pick the background producer, and the
+coordinator registers the region from it ([location-tracking.md](location-tracking.md)).
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
@@ -23,7 +23,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `Location/Permission/NotificationAuthorizer.swift` | seam over `UNUserNotificationCenter`, with `UserNotificationAuthorizer`. `requestAuthorization()` is called only from the permission flow (P7). `isAuthorized()` is read-only, and the settings screen uses it |
 | `Location/Permission/LocationPermissionRepository.swift` | `LocationPermissionRepository` and `DefaultLocationPermissionRepository`, the single source of truth. `requiresSettings(for:)` and `requestWhenInUse()` apply the shared rule from `LocationPermissionPrompt.swift`, and `FakeLocationPermissionRepository` calls the same function |
 | `UI/Location/LocationPermissionUiState.swift` | `computePrompt`, the dialog choice, and `LocationPermissionConfirmOutcome` |
-| `UI/Location/LocationPermissionViewModel.swift` | turns taps into repository calls. Created once in `RootView` |
+| `UI/Location/LocationPermissionViewModel.swift` | turns taps into repository calls. Created once in `RootView`, with a `hasActiveWorksite` publisher mapped from `WorkLocationRepository.activeWorkLocation` |
 | `UI/Location/LocationPermissionHost.swift` | view modifier applied once in `RootView`. Presents the sheet, refreshes on `.active`, and is the only caller of the Settings URL |
 | `UI/Location/LocationPermissionDialogs.swift`, `LocationPermissionDialogView.swift`, `LocationPermissionDialogContent.swift` | the sheet, its stateless body, and the copy chosen for each prompt and the Settings path |
 | `UI/Location/LocationSetupChip.swift` | the chip the home screen shows while access is not granted (F5). It is one of three controls in that slot. Its `.whenInUse` and `.always` branches are kept for component parity with Android and are not reachable from the home screen ([details](attendance-home.md#the-location-control)) |
@@ -39,16 +39,25 @@ fakes. `ProtectedDataReseeder` re-seeds it after a locked launch. The purpose st
 
 ## Which dialog shows
 
-`LocationPermissionUiState.computePrompt(permission:dismissed:)` picks the prompt. The sheet appears
-on its own whenever this returns a prompt. Showing it requests nothing.
+`LocationPermissionUiState.computePrompt(permission:dismissed:hasActiveWorksite:)` picks the prompt.
+The sheet appears on its own whenever this returns a prompt. Showing it requests nothing.
 
-| Access | `enableForeground` dismissed | `upgradeToAlways` dismissed | Prompt |
-| --- | --- | --- | --- |
-| `none` | no | any | `enableForeground` |
-| `none` | yes | any | none |
-| `whenInUse` | any | no | `upgradeToAlways` |
-| `whenInUse` | any | yes | none |
-| `always` | any | any | none |
+| Access | Active worksite | `enableForeground` dismissed | `upgradeToAlways` dismissed | Prompt |
+| --- | --- | --- | --- | --- |
+| `none` | any | no | any | `enableForeground` |
+| `none` | any | yes | any | none |
+| `whenInUse` | yes | any | no | `upgradeToAlways` |
+| `whenInUse` | no | any | any | none |
+| `whenInUse` | yes | any | yes | none |
+| `always` | any | any | any | none |
+
+The Always upgrade waits for an active worksite because Always serves only auto clock at a
+worksite. Asking before there is one asks for access the app has no use for yet, which App Review
+5.1.5 discourages. Registering the first worksite surfaces the upgrade sheet, and removing the last
+withdraws it. Android offers the upgrade as soon as While Using is granted (parity P4 diverges).
+The view model's `init` takes the publisher with a default of `Just(true)`, so a caller that cares
+only about the first prompt need not pass it. `RootView` reads `uiState.dialog` at launch to skip
+the intro when a sheet is due.
 
 The copy then depends on `requiresSettings(for:)`, which the view model copies into
 `requiresSettingsForForeground` and `requiresSettingsForUpgrade`. When it is true the confirm
@@ -87,13 +96,14 @@ When the outcome is `.openSettings`, `LocationPermissionHost` opens
 
 Confirming also dismisses the prompt, so a denial at the system prompt does not bring the sheet
 straight back. After a confirm from `none` that grants While Using, `upgradeToAlways` is not
-dismissed, so the upgrade sheet follows.
+dismissed, so the upgrade sheet follows once a worksite is active.
 
 ---
 
 ## Dismissals and what persists
 
-"Maybe Later" calls `dismissPrompt(_:)`. The repository stores `dismissedPrompts` and
+"Maybe Later" calls `dismissPrompt(_:)`. The VoiceOver escape gesture (a two-finger Z) does the
+same, through `.accessibilityAction(.escape, onDismiss)` on `LocationPermissionDialogView`. The repository stores `dismissedPrompts` and
 `hasRequestedAlways` in `SecureStore` under the key `location_permission`
 (`schemaVersion`, `dismissedPrompts`, `hasRequestedAlways`). Nothing else persists.
 
@@ -153,7 +163,7 @@ UI tests pick the starting authorization with `-uiTestingAccess`:
 | Value | Starting state | A confirm tap |
 | --- | --- | --- |
 | `none` | not determined | grants While Using |
-| `whenInUse` | While Using, precise | grants Always |
+| `whenInUse` | While Using, precise | grants Always. The upgrade sheet needs an active worksite, so pass `-uiTestingWorksite 1` |
 | `always` (default when absent) | Always, precise | no sheet appears |
 | `denied` | `requiresSettings` | is ignored. The sheet offers Open Settings |
 
@@ -161,8 +171,8 @@ The argument and the container wiring are described in
 [testing.md](../playbooks/testing.md#ui-tests). The rationale is a sheet and not an `.alert`: it
 carries an icon, a header, and a message in a `ScrollView`, so long copy scrolls at accessibility
 text sizes, and `interactiveDismissDisabled` leaves its two buttons as the only exits. The other
-reason first given for the sheet, and still in the `LocationPermissionDialogView` doc comment, was
-that XCUITest cannot see accessibility identifiers on alert buttons. That is wrong: XCUITest finds
+reason first given for the sheet, since removed from the `LocationPermissionDialogView` doc
+comment, was that XCUITest cannot see accessibility identifiers on alert buttons. That is wrong: XCUITest finds
 identifiers on SwiftUI `.alert` buttons, and `WorksitesUITests` and `SettingsUITests` query
 `app.alerts.buttons[...]` by identifier and pass. Query `location.permission.confirm`,
 `location.permission.dismiss`, `location.setupChip`, and `location.addWorksiteChip`. Once access is
@@ -175,8 +185,8 @@ Do not tap Open Settings in a UI test: it leaves the app.
 | --- | --- |
 | `EmployeeAttendanceTests/Location/Permission/LocationAccessLevelTests.swift` | the access ladder, the `CLAuthorizationStatus` mapping, denied and restricted needing Settings |
 | `EmployeeAttendanceTests/Location/Permission/DefaultLocationPermissionRepositoryTests.swift` | no request on init, refresh, or push. Asking Always once across relaunch. Dismissal persistence. The shared Settings-only rule, as a parameterized test, and `requestWhenInUse()` going through it. `clearAll()`, including while degraded. Old blobs. Unavailable and corrupt stores. The re-seed merge |
-| `EmployeeAttendanceTests/UI/LocationPermissionViewModelTests.swift` | `computePrompt`, the Settings path, confirm outcomes, the notification request, refresh on active, release of the view model |
-| `EmployeeAttendanceUITests/LocationPermissionUITests.swift` | the home control per access level (Set Up Location at `none`, Add Worksite once granted), Maybe Later, chip tap resurfacing the sheet, enable then upgrade (checked through the detail screen's map), the denied path |
+| `EmployeeAttendanceTests/UI/LocationPermissionViewModelTests.swift` | `computePrompt`, the upgrade offered only once a worksite is active and withdrawn when it is removed, the Settings path, confirm outcomes, the notification request, refresh on active, release of the view model |
+| `EmployeeAttendanceUITests/LocationPermissionUITests.swift` | the home control per access level (Set Up Location at `none`, Add Worksite once granted), Maybe Later, chip tap resurfacing the sheet, enable then upgrade once a worksite exists (checked through the detail screen's map), no upgrade sheet under While Using with no worksite, the denied path |
 
 ---
 
@@ -184,13 +194,16 @@ Do not tap Open Settings in a UI test: it leaves the app.
 
 The two strings Core Location shows are `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription` and
 `INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription` in `project.pbxproj`, in both the Debug
-and Release configurations of the `EmployeeAttendance` target. Edit both. The rule and its reason
+and Release configurations of the `EmployeeAttendance` target. Edit both. They name the app as
+"Employee Attendance", the `INFOPLIST_KEY_CFBundleDisplayName`, so a new display name changes them
+too. The rule and its reason
 are in [coding-guidelines.md](../coding-guidelines.md#strings-and-localization).
 
 `Resources/PrivacyInfo.xcprivacy` declares no tracking, no required-reason APIs
-(`NSPrivacyAccessedAPITypes` is empty), and two collected types, precise location and coarse
-location, both linked to the user and used for app functionality. A change that calls a required-reason API declares it in the same
-change.
+(`NSPrivacyAccessedAPITypes` is empty), and no collected data (`NSPrivacyCollectedDataTypes` is
+empty, Data Not Collected), because no location leaves the device for the developer. A change that
+calls a required-reason API, or sends data off the device, declares it in the same change
+([app-store-readiness.md](../playbooks/app-store-readiness.md#privacy-manifest-and-the-app-privacy-label)).
 
 ---
 
@@ -198,5 +211,4 @@ change.
 
 | Severity | Issue | Fix |
 | --- | --- | --- |
-| Minor | Light-mode `Theme.Palette.accentText` is about 4.6:1 on the 15% bordered fill behind "Maybe Later". That figure is computed by formula, not measured. The settings screen's selected-preference icon and delete-result icon also use `accentText` | check the contrast on a rendered screen |
-| Minor | The `LocationPermissionDialogView` doc comment still says an alert's buttons cannot carry accessibility identifiers, which the UI suites disprove | correct the comment in the next code change to that file |
+| Minor | Light-mode `Theme.Palette.accentText` (brand deep, `#2E5E8C`) is about 4.9:1 on the 15% bordered fill behind "Maybe Later". That figure is computed by formula, not measured. The settings screen's selected-preference icon, delete-result icon, and Contact Support row also use `accentText` | check the contrast on a rendered screen |

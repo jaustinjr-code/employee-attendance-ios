@@ -27,8 +27,10 @@ final class DegradedPersistence {
 
     /// Reads `key`, and latches degraded when it is unreadable.
     ///
-    /// Returns the stored value, or `nil` if there is none, it cannot be decoded, or the entry is
-    /// `unavailable`. Only the last case latches `canPersist` to false.
+    /// Returns the stored value, or `nil` if there is none or it cannot be decoded (the store logs and
+    /// returns `nil` for a corrupt entry, which is safe to overwrite). If `SecureStore.load` THROWS, the
+    /// entry may exist but cannot be read, so `canPersist` latches to false. The contract allows only
+    /// `SecureStoreError.unavailable`, and latching on any thrown error is the safe reading of it.
     func load<Value: Decodable>(
         _ type: Value.Type,
         forKey key: String,

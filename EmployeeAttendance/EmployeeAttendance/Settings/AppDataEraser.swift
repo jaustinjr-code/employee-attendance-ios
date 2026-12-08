@@ -1,6 +1,59 @@
 import Foundation
 import OSLog
 
+/// A counter that `eraseAll()` advances. Work queued before an erase captures the value, and checks it
+/// again before writing, so a clock notification queued before "delete all data" is dropped instead of
+/// landing afterwards. One instance is shared by the eraser and the work that must respect it.
+final class EraseGeneration {
+    private(set) var current = 0
+
+    init() {}
+
+    func advance() { current += 1 }
+}
+
+/// Seam over the on-disk and in-memory caches that can hold data derived from the user's use of the app
+/// (map tiles and geocoding responses fetched over HTTP).
+///
+/// ### Contract (for fakes)
+/// `clearAll()` empties `URLCache.shared` and the app's Caches directory. It never throws, and is safe when
+/// there is nothing to remove.
+protocol CacheCleaner: AnyObject {
+    func clearAll()
+}
+
+/// `CacheCleaner` over `URLCache.shared` and `FileManager`'s Caches directory.
+final class SystemCacheCleaner: CacheCleaner {
+    private let urlCache: URLCache
+    private let cachesDirectory: URL?
+    private let logger = AppLog.logger("CacheCleaner")
+
+    /// - Parameters:
+    ///   - urlCache: the cache to empty.
+    ///   - cachesDirectory: the directory whose contents are removed. Defaults to the app's Caches directory.
+    init(
+        urlCache: URLCache = .shared,
+        cachesDirectory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+    ) {
+        self.urlCache = urlCache
+        self.cachesDirectory = cachesDirectory
+    }
+
+    func clearAll() {
+        urlCache.removeAllCachedResponses()
+        let fileManager = FileManager.default
+        guard let caches = cachesDirectory else { return }
+        let contents = (try? fileManager.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil)) ?? []
+        for item in contents {
+            do {
+                try fileManager.removeItem(at: item)
+            } catch {
+                logger.warning("could not remove a cache entry: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+}
+
 /// "Delete all data" (parity S3): clears every store, the monitored region, and the clock notifications.
 ///
 /// ### Contract (for fakes)
@@ -28,6 +81,8 @@ final class DefaultAppDataEraser: AppDataEraser {
     private let locationState: any LocationStateRepository
     private let registrar: any GeofenceRegistrar
     private let notifier: any ClockNotifier
+    private let eraseGeneration: EraseGeneration
+    private let caches: any CacheCleaner
     private let logger = AppLog.logger("AppDataEraser")
 
     init(
@@ -39,8 +94,12 @@ final class DefaultAppDataEraser: AppDataEraser {
         clockSettings: any ClockNotificationSettingsStore,
         locationState: any LocationStateRepository,
         registrar: any GeofenceRegistrar,
-        notifier: any ClockNotifier
+        notifier: any ClockNotifier,
+        eraseGeneration: EraseGeneration,
+        caches: any CacheCleaner
     ) {
+        self.caches = caches
+        self.eraseGeneration = eraseGeneration
         self.attendance = attendance
         self.workLocations = workLocations
         self.proximity = proximity
@@ -54,6 +113,7 @@ final class DefaultAppDataEraser: AppDataEraser {
 
     func eraseAll() async {
         logger.debug("eraseAll")
+        eraseGeneration.advance() // Before anything suspends: queued posts now see a stale generation.
         await registrar.clear()
         await notifier.removeAll()
         // The stores clear synchronously, with no suspension between them.
@@ -64,5 +124,6 @@ final class DefaultAppDataEraser: AppDataEraser {
         privacySettings.clearAll()
         clockSettings.clearAll()
         locationState.clearAll()
+        caches.clearAll()
     }
 }

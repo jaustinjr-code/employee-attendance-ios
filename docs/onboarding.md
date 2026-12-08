@@ -10,7 +10,7 @@ access, setup, a first change, and where the rules live.
 | What | Why | Who grants it |
 | --- | --- | --- |
 | GitHub repository `jaustinjr-code/employee-attendance-ios` | clone, branch, open pull requests | repository owner |
-| Apple Developer team `V24WYDFG68` | run on a physical device (region events are unreliable on the simulator) | repository owner |
+| Apple Developer team `V24WYDFG68` | run on a physical device (region events, significant-change relaunch, and notification actions need one) | repository owner |
 | Read access to `employee-attendance-android` | it is the behavioral reference for every feature | repository owner |
 
 The simulator needs no Apple Developer account.
@@ -60,8 +60,10 @@ docs/<author>/<slug>         docs/jaustinjr/ios-architecture
 ## A first change
 
 1. Pick a `Planned` or `Partly built` row in
-   [architecture/android-parity.md](architecture/android-parity.md). Every functional row is built,
-   so the open rows are non-functional (N2, N6, N10, N11).
+   [architecture/android-parity.md](architecture/android-parity.md). Every functional row is built
+   or deliberately diverges, so the open work is N11 (Instruments Leaks), the known issues in the
+   feature guides, and the developer TODOs in
+   [playbooks/app-store-readiness.md](playbooks/app-store-readiness.md#todo).
 2. Read the Android implementation it names.
 3. Follow [playbooks/adding-a-feature.md](playbooks/adding-a-feature.md).
 4. Run `scripts/validate.sh`, flip the row to `Built`, and open a pull request against `v2`.
@@ -75,6 +77,7 @@ docs/<author>/<slug>         docs/jaustinjr/ios-architecture
 | Layers, threading, invariants | [architecture/overview.md](architecture/overview.md) |
 | Conventions a review cites | [coding-guidelines.md](coding-guidelines.md) |
 | Tests and the validation gate | [playbooks/testing.md](playbooks/testing.md) |
+| Shipping to the App Store | [playbooks/app-store-readiness.md](playbooks/app-store-readiness.md) |
 
 ---
 

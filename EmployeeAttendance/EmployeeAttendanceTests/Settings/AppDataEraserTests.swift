@@ -17,6 +17,7 @@ struct AppDataEraserTests {
         let locationState = FakeLocationStateRepository()
         let registrar = FakeGeofenceRegistrar()
         let notifier = FakeClockNotifier()
+        let caches = FakeCacheCleaner()
         let eraser: DefaultAppDataEraser
 
         init() {
@@ -31,7 +32,8 @@ struct AppDataEraserTests {
             eraser = DefaultAppDataEraser(
                 attendance: attendance, workLocations: workLocations, proximity: proximity, permission: permission,
                 privacySettings: privacy, clockSettings: clock, locationState: locationState,
-                registrar: registrar, notifier: notifier
+                registrar: registrar, notifier: notifier,
+                eraseGeneration: EraseGeneration(), caches: caches
             )
         }
 
@@ -67,6 +69,7 @@ struct AppDataEraserTests {
         #expect(rig.locationState.clearAllCount == 1)
         #expect(rig.registrar.calls == [.clear])
         #expect(rig.notifier.removeAllCount == 1)
+        #expect(rig.caches.clearCount == 1)
         for key in removedKeys {
             #expect(rig.store.rawData(forKey: key) == nil, "\(key) should be gone")
         }
@@ -99,6 +102,43 @@ struct AppDataEraserTests {
         #expect(rig.permission.currentPromptState.hasRequestedAlways == before)
     }
 
+    @Test func eraseAllAdvancesTheGenerationQueuedWorkChecks() async throws {
+        let generation = EraseGeneration()
+        let eraser = DefaultAppDataEraser(
+            attendance: FakeAttendanceRepository(), workLocations: DefaultWorkLocationRepository(store: InMemorySecureStore()),
+            proximity: ProximityRepository(store: FakeProximityStateStore()), permission: FakeLocationPermissionRepository(),
+            privacySettings: FakePrivacySettingsStore(), clockSettings: FakeClockNotificationSettingsStore(),
+            locationState: FakeLocationStateRepository(), registrar: FakeGeofenceRegistrar(), notifier: FakeClockNotifier(),
+            eraseGeneration: generation, caches: FakeCacheCleaner()
+        )
+        let before = generation.current
+
+        await eraser.eraseAll()
+
+        #expect(generation.current == before + 1)
+    }
+
+    @Test func theSystemCacheCleanerEmptiesTheCacheAndTheCachesDirectoryAndNeverThrows() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "caches-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory.appending(path: "nested"), withIntermediateDirectories: true)
+        try Data([1]).write(to: directory.appending(path: "tile.bin"))
+        try Data([2]).write(to: directory.appending(path: "nested/geocode.json"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urlCache = URLCache(memoryCapacity: 1_000_000, diskCapacity: 0)
+        let request = URLRequest(url: URL(string: "https://example.invalid/tile")!)
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Cache-Control": "max-age=600"])!
+        urlCache.storeCachedResponse(CachedURLResponse(response: response, data: Data([1])), for: request)
+        #expect(urlCache.cachedResponse(for: request) != nil)
+        let cleaner = SystemCacheCleaner(urlCache: urlCache, cachesDirectory: directory)
+
+        cleaner.clearAll()
+        cleaner.clearAll() // Safe when there is nothing left.
+
+        #expect(urlCache.cachedResponse(for: request) == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+        #expect(FileManager.default.fileExists(atPath: directory.path)) // The directory itself stays.
+    }
+
     @Test func eraseAllIsIdempotent() async throws {
         let rig = Rig()
         try rig.populate()
@@ -124,7 +164,8 @@ struct AppDataEraserTests {
         let eraser = DefaultAppDataEraser(
             attendance: attendance, workLocations: workLocations, proximity: proximity,
             permission: FakeLocationPermissionRepository(), privacySettings: privacy, clockSettings: clock,
-            locationState: FakeLocationStateRepository(), registrar: FakeGeofenceRegistrar(), notifier: FakeClockNotifier()
+            locationState: FakeLocationStateRepository(), registrar: FakeGeofenceRegistrar(), notifier: FakeClockNotifier(),
+            eraseGeneration: EraseGeneration(), caches: FakeCacheCleaner()
         )
 
         await eraser.eraseAll()

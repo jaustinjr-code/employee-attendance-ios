@@ -4,6 +4,7 @@ import SwiftUI
 /// It also announces the delete result, which appears below the fold at large text sizes.
 struct SettingsView: View {
     let viewModel: SettingsViewModel
+    let onOpenLegalDocument: (String) -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -13,7 +14,8 @@ struct SettingsView: View {
             onReverseGeocodeChanged: viewModel.onReverseGeocodeChanged,
             onDeleteTapped: viewModel.onDeleteTapped,
             onDeleteConfirmed: viewModel.onDeleteConfirmed,
-            onDeleteCancelled: viewModel.onDeleteCancelled
+            onDeleteCancelled: viewModel.onDeleteCancelled,
+            onOpenLegalDocument: onOpenLegalDocument
         )
         .navigationTitle(Text(LocalizedStringResource("settings.title")))
         .navigationBarTitleDisplayMode(.inline)

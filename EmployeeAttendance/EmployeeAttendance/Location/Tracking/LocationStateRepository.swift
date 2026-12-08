@@ -6,16 +6,19 @@ import OSLog
 nonisolated enum TrackingStatus: Sendable, Equatable {
     /// Not tracking: no usable permission, no active worksite, or tracking was stopped.
     case stopped
-    /// Tracking only while the app is in the foreground. Degraded: either the grant is While Using, or
-    /// the OS has not confirmed the background session.
+    /// Tracking only while the app is in the foreground: the grant is While Using, or the device cannot
+    /// run significant-change monitoring.
     case foregroundOnly
-    /// The OS confirmed a background session. Only `LocationTrackingController` sets this, and only
-    /// on the session's confirmation.
+    /// Significant-change monitoring is running (Always access and an active worksite). Set by
+    /// `LocationTrackingController` when the monitor reports it started. This is coarse, periodic
+    /// tracking, not a continuous stream: arrival and departure come from region monitoring.
     case backgroundActive
 }
 
-/// App-scoped hand-off between the producers of location data (the background session stream or the
-/// foreground collector, never both: parity N2) and its consumers (proximity, UI).
+/// App-scoped hand-off between the producers of location data (significant-change monitoring and the
+/// foreground collector) and its consumers (proximity, UI). Under Always both run while a scene is
+/// active, deliberately: significant-change costs almost nothing, and the collector gives precise fixes
+/// for the screen. Outside a visible scene only significant-change runs.
 ///
 /// Main-actor isolated. Both methods are synchronous, so a publish never interleaves with another.
 protocol LocationStateRepository: AnyObject {

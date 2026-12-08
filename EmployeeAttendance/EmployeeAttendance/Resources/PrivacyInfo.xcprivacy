@@ -6,33 +6,16 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
+	<!--
+		Empty means "Data Not Collected": nothing leaves the device for us. Location, worksites, and
+		attendance live in the app's protected files, the remote data sources are stubs, and there is no
+		account. Address lookups go to Apple (MapKit), not to a server of ours. CHANGE THIS when server
+		sync ships: declare each data type that is sent off the device (precise location, other user
+		content) and its purposes.
+	-->
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array>
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypePreciseLocation</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypeCoarseLocation</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-	</array>
+	<array/>
+	<!-- Empty is accurate: the app calls no required-reason API (no UserDefaults, file timestamps, boot time, or disk space). -->
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array/>
 </dict>

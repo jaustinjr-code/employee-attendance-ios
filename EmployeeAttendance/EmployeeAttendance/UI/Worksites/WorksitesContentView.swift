@@ -9,6 +9,8 @@ struct WorksitesContentView: View {
     let onConfirmSwitchActive: (String) -> Void
     let onDismissSwitch: () -> Void
     let onRemove: (String) -> Void
+    let onConfirmRemove: (String) -> Void
+    let onDismissRemove: () -> Void
 
     var body: some View {
         ScrollView {
@@ -51,6 +53,27 @@ struct WorksitesContentView: View {
             .padding(Theme.Spacing.large)
             .background(.bar)
             .accessibilityIdentifier(AccessibilityID.Worksites.addButton)
+        }
+        // A second alert needs its own view: SwiftUI shows one `alert` per view.
+        .background {
+            Color.clear.alert(
+                Text(LocalizedStringResource("worksites.remove.title")),
+                isPresented: Binding(get: { uiState.pendingRemoval != nil }, set: { if !$0 { onDismissRemove() } }),
+                presenting: uiState.pendingRemoval
+            ) { pending in
+                Button(role: .cancel, action: onDismissRemove) {
+                    Text(LocalizedStringResource("worksites.remove.cancel"))
+                }
+                .accessibilityIdentifier(AccessibilityID.Worksites.removeCancel)
+                Button(role: .destructive) {
+                    onConfirmRemove(pending.id)
+                } label: {
+                    Text(LocalizedStringResource("worksites.remove.confirm"))
+                }
+                .accessibilityIdentifier(AccessibilityID.Worksites.removeConfirm)
+            } message: { pending in
+                Text(LocalizedStringResource("worksites.remove.message \(pending.name)"))
+            }
         }
         .alert(
             Text(LocalizedStringResource("worksites.switch.title")),
@@ -95,7 +118,8 @@ extension WorksitesUiState {
     NavigationStack {
         WorksitesContentView(
             uiState: .previewList, onAdd: {}, onSetActive: { _ in },
-            onConfirmSwitchActive: { _ in }, onDismissSwitch: {}, onRemove: { _ in }
+            onConfirmSwitchActive: { _ in }, onDismissSwitch: {}, onRemove: { _ in },
+            onConfirmRemove: { _ in }, onDismissRemove: {}
         )
     }
 }
@@ -104,7 +128,8 @@ extension WorksitesUiState {
     NavigationStack {
         WorksitesContentView(
             uiState: .previewList, onAdd: {}, onSetActive: { _ in },
-            onConfirmSwitchActive: { _ in }, onDismissSwitch: {}, onRemove: { _ in }
+            onConfirmSwitchActive: { _ in }, onDismissSwitch: {}, onRemove: { _ in },
+            onConfirmRemove: { _ in }, onDismissRemove: {}
         )
     }
     .preferredColorScheme(.dark)
@@ -114,7 +139,8 @@ extension WorksitesUiState {
     NavigationStack {
         WorksitesContentView(
             uiState: .previewEmpty, onAdd: {}, onSetActive: { _ in },
-            onConfirmSwitchActive: { _ in }, onDismissSwitch: {}, onRemove: { _ in }
+            onConfirmSwitchActive: { _ in }, onDismissSwitch: {}, onRemove: { _ in },
+            onConfirmRemove: { _ in }, onDismissRemove: {}
         )
     }
 }
@@ -123,7 +149,8 @@ extension WorksitesUiState {
     NavigationStack {
         WorksitesContentView(
             uiState: .previewList, onAdd: {}, onSetActive: { _ in },
-            onConfirmSwitchActive: { _ in }, onDismissSwitch: {}, onRemove: { _ in }
+            onConfirmSwitchActive: { _ in }, onDismissSwitch: {}, onRemove: { _ in },
+            onConfirmRemove: { _ in }, onDismissRemove: {}
         )
     }
     .dynamicTypeSize(.accessibility3)

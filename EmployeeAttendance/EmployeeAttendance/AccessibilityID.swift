@@ -2,7 +2,6 @@
 /// (the UI test target cannot import the app module). Keep both sides in step.
 enum AccessibilityID {
     enum Main {
-        static let profileButton = "main.profileButton"
         static let settingsButton = "main.settingsButton"
         static let worksitesButton = "main.worksitesButton"
     }
@@ -44,6 +43,8 @@ enum AccessibilityID {
         static let activeMarker = "worksites.row.activeMarker"
         static let setActiveButton = "worksites.row.setActive"
         static let removeButton = "worksites.row.remove"
+        static let removeConfirm = "worksites.remove.confirm"
+        static let removeCancel = "worksites.remove.cancel"
         static let switchConfirm = "worksites.switch.confirm"
         static let switchCancel = "worksites.switch.cancel"
     }
@@ -65,12 +66,25 @@ enum AccessibilityID {
         static let saveButton = "worksite.registration.save"
     }
 
+    enum Legal {
+        static let content = "legal.content"
+        static let heading = "legal.heading"
+        static let unavailable = "legal.unavailable"
+        static let loading = "legal.loading"
+    }
+
+    enum Intro {
+        static let overlay = "intro.overlay"
+    }
+
     enum Settings {
         static let preferenceSilent = "settings.preference.silent"
         static let preferenceNotifyUndo = "settings.preference.notifyUndo"
         static let preferenceConfirm = "settings.preference.confirm"
         static let reverseGeocodeToggle = "settings.reverseGeocodeToggle"
         static let confirmNeedsNotificationsNote = "settings.confirmNeedsNotificationsNote"
+        static let legalPrefix = "settings.legal."
+        static let contactSupport = "settings.contactSupport"
         static let deleteAll = "settings.deleteAll"
         static let deleteConfirm = "settings.deleteConfirm"
         static let deleteCancel = "settings.deleteCancel"

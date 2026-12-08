@@ -13,7 +13,9 @@ struct WorksitesView: View {
             onSetActive: viewModel.onSetActive(id:),
             onConfirmSwitchActive: viewModel.onConfirmSwitchActive(id:),
             onDismissSwitch: viewModel.onDismissSwitch,
-            onRemove: viewModel.onRemove(id:)
+            onRemove: viewModel.onRemove(id:),
+            onConfirmRemove: viewModel.onConfirmRemove(id:),
+            onDismissRemove: viewModel.onDismissRemove
         )
         .navigationTitle(Text(LocalizedStringResource("worksites.title")))
         .navigationBarTitleDisplayMode(.inline)

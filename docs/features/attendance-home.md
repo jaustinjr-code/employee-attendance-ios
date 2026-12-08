@@ -2,7 +2,8 @@
 
 The attendance home screen is the root of `RootView`'s `NavigationStack`. It shows today's date, a
 greeting, a clock that ticks every second, the current clock status, one button that clocks the
-user in or out manually, and one location control. It delivers parity rows F1 to F8. The setup
+user in or out manually, and one location control. It delivers parity rows F1 to F8 (F7 diverges:
+there is no profile button). The setup
 chip's permission flow is in [location-permissions.md](location-permissions.md), and the worksite
 screens the toolbar and the chips open are in [worksites.md](worksites.md).
 
@@ -14,15 +15,16 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
 | File | Role |
 | --- | --- |
-| `App/RootView.swift` | creates `AttendanceViewModel`, `LocationViewModel`, and `LocationPermissionViewModel` once, owns the toolbar (profile, Manage Worksites, and settings buttons), `navigationDestination(for: Route.self)`, and the `locationPermissionHost(viewModel:)` modifier |
-| `App/Route.swift` | `settings`, `locationDetail`, `worksites`, `worksiteRegistration` |
-| `UI/Attendance/AttendanceView.swift` | container: passes `uiState`, `LocationViewModel.uiState`, and closures down. Refreshes the date every minute. When the scene becomes active it refreshes the date and calls `LocationViewModel.onSceneBecameActive()` |
+| `App/RootView.swift` | creates `AttendanceViewModel`, `LocationViewModel`, and `LocationPermissionViewModel` once, owns the toolbar (Manage Worksites and settings buttons), `navigationDestination(for: Route.self)`, the `locationPermissionHost(viewModel:)` modifier, the scene-phase calls into `LocationViewModel`, and the launch intro overlay ([brand-and-launch.md](brand-and-launch.md#the-launch-intro)) |
+| `App/Route.swift` | `settings`, `legalDocument(id:)`, `locationDetail`, `worksites`, `worksiteRegistration` |
+| `UI/Attendance/AttendanceView.swift` | container: passes `uiState`, `LocationViewModel.uiState`, and closures down. Refreshes the date every minute and when the scene becomes active. Posts a VoiceOver announcement when the clock status changes |
 | `UI/Attendance/AttendanceContentView.swift` | stateless screen layout, plus `locationControlSlot`, which holds one location control, and the approximate-location notice |
 | `UI/Location/LocationViewModel.swift`, `UI/Location/LocationUiState.swift` | the location state the slot and the detail screen read, and the foreground collector ([location-tracking.md](location-tracking.md#choosing-the-producer)) |
 | `UI/Location/LocationPill.swift`, `UI/Location/AddWorksiteChip.swift`, `UI/Location/LocationSetupChip.swift` | the three controls the slot chooses between |
 | `UI/Location/LocationDetailView.swift`, `LocationDetailContentView.swift`, `WorkLocationMapView.swift`, `MapLockedNoticeView.swift`, `LocationNoticeView.swift`, `ProximityStatusRow.swift` | the detail screen the pill opens |
 | `UI/Attendance/AttendanceViewModel.swift` | derives `AttendanceUiState` from `AttendanceRepository` and `WorkLocationRepository`, records manual clock events |
 | `UI/Attendance/AttendanceUiState.swift` | raw fields plus the display rules (`isClockedIn`, `attendanceClockIn`, `attendanceClockOut`, `status`) |
+| `UI/Attendance/AttendanceUiState+Presentation.swift` | `Status.message`, the status line text, shared by the card and the announcement |
 | `UI/Attendance/AttendanceUiState+Preview.swift` | `#Preview` fixtures, `DEBUG` only |
 | `UI/Attendance/GreetingHeaderView.swift`, `ClockCardView.swift`, `LiveClockView.swift` | components |
 | `UI/Settings/SettingsView.swift` | the settings screen the settings button pushes, through `LazyViewModelHost` ([settings-and-notifications.md](settings-and-notifications.md#the-settings-screen)) |
@@ -84,10 +86,11 @@ worksite, W10). The tracking line comes from `LocationUiState.trackingDisplay`, 
 selected producer and not `TrackingStatus`
 ([why](location-tracking.md#choosing-the-producer)).
 
-The toolbar holds the profile button on the leading side, and Manage Worksites
-(`AccessibilityID.Main.worksitesButton`, pushes `Route.worksites`) beside Settings on the trailing
-side. Android puts Manage Worksites in an overflow menu. A visible button is an accepted
-divergence (parity F4).
+The toolbar holds Manage Worksites (`AccessibilityID.Main.worksitesButton`, pushes
+`Route.worksites`) beside Settings on the trailing side. Android puts Manage Worksites in an
+overflow menu. A visible button is an accepted divergence (parity F4). There is no profile button:
+Android's does nothing, and a control that does nothing was removed until a profile screen is
+specified (parity F7).
 
 ---
 
@@ -109,6 +112,14 @@ last clock-in. Automatic events come from `AttendanceAutoClockController` (parit
 [settings-and-notifications.md](settings-and-notifications.md#how-auto-clock-runs)). An automatic
 clock-in does show here, as "Clocked in at <time>", because the rule hides only an automatic
 clock-out. The UI tests seed an automatic clock-out with `-uiTestingAttendance autoClockOut`.
+
+A clock event can happen off screen: an automatic one, or a notification action. When
+`AttendanceUiState.status` changes, `AttendanceView` posts `Status.message` as a VoiceOver
+announcement, so the status line is heard as well as shown (WCAG 4.1.3).
+
+`LiveClockView` uses `Theme.Typography.clockAccessible` (`.title`) at accessibility text sizes and
+`Theme.Typography.clock` (`.largeTitle`) otherwise. It does not shrink text with
+`minimumScaleFactor`, which would undo the user's size choice.
 
 ---
 

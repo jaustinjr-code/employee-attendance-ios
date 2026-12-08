@@ -9,6 +9,7 @@ import OSLog
 /// | `-uiTestingAccess <none\|whenInUse\|always\|denied>` | the starting location authorization (`UITestAccess`) |
 /// | `-uiTestingLocation <lat>,<lon>` | every location stream yields this one fix (`UITestFix`) |
 /// | `-uiTestingWorksite <1\|2>` | seeds that many worksites, the first active (`UITestWorksiteSeed`) |
+/// | `-uiTestingIntro` | play the launch intro, which is skipped under `-uiTesting` by default (`IntroPolicy`). The overlay is held 5 s and exposed to accessibility |
 /// | `-uiTestingNotifications denied` | notifications are not authorized (`UITestNotificationAuthorizer`) |
 /// | `-uiTestingAttendance <autoClockOut>` | seeds an earlier automatic clock-out (`UITestAttendanceSeed`) |
 enum UITestLaunchOptions {

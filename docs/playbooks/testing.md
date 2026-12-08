@@ -73,7 +73,7 @@ SIMULATOR=<udid> DERIVED_DATA=build/DerivedData-impl-a scripts/validate.sh
 | Domain model, validation, pure policy (`ProximityCalculator`, `LocationPowerPolicy`, prompt policy) | Swift Testing `@Test` | `EmployeeAttendanceTests` |
 | Repository | Swift Testing with `InMemorySecureStore` and fake seams | `EmployeeAttendanceTests` |
 | View model | Swift Testing, `@MainActor` suite, fake repositories | `EmployeeAttendanceTests` |
-| Coordination (`LocationFeatureCoordinator`, `LocationTrackingController`, `GeofenceEventRelay`) | Swift Testing, `@MainActor` suite, fake seams, `settle` and `quiesce` instead of sleeps | `EmployeeAttendanceTests` |
+| Coordination (`LocationFeatureCoordinator`, `LocationTrackingController`, `GeofenceEventRelay`, `TrackingLaunchTask`) | Swift Testing, `@MainActor` suite, fake seams, `settle` and `quiesce` instead of sleeps | `EmployeeAttendanceTests` |
 | Launch versus foreground placement of startup tasks, launch order, and re-seed order | Swift Testing over a real `DefaultAppContainer` with fake seams passed through its `make<Seam>` parameters and a `FakeForegroundGate` (`Coordination/AppGraphStartupPlacementTests.swift`) | `EmployeeAttendanceTests` |
 | `StartupTask.prepare()` ordering | Swift Testing over `AppStartup` with recording tasks (`Startup/AppStartupPrepareTests.swift`) | `EmployeeAttendanceTests` |
 | Notification categories, payloads, and action handling | Swift Testing over `ClockNotificationCatalog`, `ClockNotificationPayload`, and `ClockActionHandler` (`Attendance/ClockActionHandlerTests.swift`). Real delivery is checked by hand ([settings-and-notifications.md](../features/settings-and-notifications.md#what-the-simulator-cannot-verify)) | `EmployeeAttendanceTests` |
@@ -121,6 +121,14 @@ authorization and delivery. Put those behind a seam and fake them.
   worksite, proximity, and clock settings keys, commits an exit, unlocks, fires the signal, and
   expects a clock-out handled with the stored Silent preference, which fails if proximity re-seeds
   before the worksites or the clock settings.
+- The same file guards the reseeder list and the launch-time tracking rule.
+  `everyStoreRecoversAndPersistsAfterUnlock` marks every key unreadable, fires the signal, writes
+  every store through the real graph, and expects every key on disk, which fails if a store that
+  can degrade is missing from `protectedDataReseeder`.
+  `significantChangeMonitoringStartsAtLaunchWithTheGateNeverReleased` and the degraded-store tests
+  check `TrackingLaunchTask`. Two of those wait with `quiesce()` rather than a condition, a known
+  issue ([location-tracking.md](../features/location-tracking.md#known-issues-and-follow-ups)).
+  `aNotificationQueuedBeforeDeleteAllDataIsNeverPosted` checks the shared `EraseGeneration`.
 - `Startup/AppStartupPrepareTests.swift` checks that `AppStartup` prepares every launch task before
   any runs, prepares foreground tasks when the gate releases and before they run, and still runs a
   task with no `prepare()`.
@@ -134,13 +142,12 @@ authorization and delivery. Put those behind a seam and fake them.
 | Fake | Path under `EmployeeAttendanceTests/` | Lets a test |
 | --- | --- | --- |
 | `FakeLocationTracker` | `Fakes/` | push fixes with `emit(_:)`, end a stream with `finish()`, and read `requestedConfigs`, `openStreamCount`, and `maxOpenStreamCount` |
-| `FakeBackgroundLocationSession` | `Fakes/` | confirm with `confirm()` or suspend with `suspend()`, and read `startCount`, `stopCount`, and `isRunning` |
+| `FakeSignificantLocationMonitor` | `Fakes/` | deliver a fix with `deliver(_:)` (only while running), model an unsupported device with `canStart = false`, and read `isRunning`, `startCalls`, and `stopCalls` |
 | `FakeLocationStateRepository` | `Fakes/` | record published fixes and status changes |
 | `FakeForegroundLocationCollector` | `Fakes/` | stand in for the collector in `LocationViewModelTests`, and read `startCount`, `stopCount`, and `isCollecting` |
 | `FakeProtectedDataSignal` | `Fakes/` | put stores behind a real `ProtectedDataReseeder` with `drive(_:)`, trigger the re-seed with `fire()`, and read `activeSubscriptionCount` (one while a reseeder is driven) |
 | `FakeProximityStateStore` | `Fakes/` | seed `state` and `targetId`, offer a `recoverable` value to the re-seed, read `saveCount`, and set `isDegraded` before building the repository |
 | `FakeGeofenceRegistrar` | `Fakes/` | record `register` and `clear` calls, emit transitions, fail with `registerError`, and park a registration with `suspendsRegister` and `releaseRegister()` |
-| `FakeAppActivationSignal` | `Fakes/` | simulate an activation with `activate()` |
 | `FakeProximityUpdater` | `Fakes/` | record `onLocation(_:target:)` and `reset()` calls |
 
 ### Fakes for worksites and settings
@@ -158,11 +165,13 @@ All three live in `Fakes/`.
 | Fake | Lets a test |
 | --- | --- |
 | `FakeClockNotifier` | read `posted` requests, `registerCategoriesCount`, and `removeAllCount` |
+| `FakeCacheCleaner` | read `clearCount`, so a test never deletes the host app's real caches |
+| `FakeLegalDocumentSource` | answer from a dictionary keyed by document id, and throw `unavailable` for any other document |
 | `FakeClockNotificationSettingsStore` | start with a chosen preference, change it between events with `setPreference(_:)`, and read `clearAllCount` |
 | `FakeAppDataEraser` | read `eraseCount` |
 | `FakeNotificationAuthorizer` | set `authorized` (what `isAuthorized()` returns) and `grantsOnRequest`, and read `requestCount` to check that nothing requested authorization |
 
-All four live in `Fakes/`.
+All six live in `Fakes/`.
 
 ---
 
@@ -191,6 +200,7 @@ return UITestSupport.launch(access: access, worksites: worksites, withFix: false
 | `-uiTestingWorksite <1\|2>` | `worksites`, default `0` (omitted) | seeds Test HQ (active) and, with `2`, Test Annex, both at the fixed fix |
 | `-uiTestingAttendance autoClockOut` | `attendance`, default `nil` | seeds an automatic clock-in an hour before launch and an automatic clock-out 30 minutes after it, for the active worksite or the general timeclock |
 | `-uiTestingNotifications denied` | `notificationsDenied`, default `false` | `UITestNotificationAuthorizer` reports notifications as not authorized, so the settings screen shows the note under "Ask me to confirm" |
+| `-uiTestingIntro` | `intro`, default `false` | plays the launch intro, which `-uiTesting` otherwise skips. The overlay holds its finished frame for 5 s and is exposed to accessibility as `intro.overlay` ([brand-and-launch.md](../features/brand-and-launch.md#the-launch-intro)) |
 
 A seeded worksite plus the default fix auto clocks the user in at launch. The fix sits on the
 worksite's center, so the first fix is an arrival, and `AttendanceAutoClockController` records a
@@ -198,7 +208,8 @@ clock-in with the default `notifyUndo` preference. A test that drives the clock 
 launches with `withFix: false`, as `WorksitesUITests` and the manual clock-out tests in
 `LocationHomeUITests` do.
 
-`App/UITestLaunchOptions.swift` parses every argument except `-uiTesting`, through
+`App/UITestLaunchOptions.swift` parses every argument except `-uiTesting` and `-uiTestingIntro`
+(which `IntroPolicy.Context.current` in `App/IntroContext.swift` reads), through
 `UITestLaunchOptions.value(after:in:)`, into `UITestAccess`, `UITestFix`, `UITestWorksiteSeed`, and
 `UITestAttendanceSeed`. `UITestAppContainer`'s initializer reads them as default parameter values.
 Add a new argument there, document it in the table in that file's doc comment, and add a parameter
@@ -210,14 +221,17 @@ so no system prompt ever appears. `LocationPermissionUITests` is the reference f
 flows.
 
 The location seams are UI-test fakes too, in `App/UITestLocationSeams.swift`:
-`UITestLocationTracker`, `UITestBackgroundLocationSession`, `UITestGeofenceRegistrar`,
-`UITestProtectedDataSignal`, and `UITestActivationSignal`. They never deliver a session
-confirmation, a region event, or a signal, so a UI run never opens a `CLMonitor` or a background
-session. `UITestLocationTracker` delivers a fix only under `-uiTestingLocation`.
+`UITestLocationTracker`, `UITestSignificantLocationMonitor`, `UITestGeofenceRegistrar`, and
+`UITestProtectedDataSignal`. They never deliver a region event or a signal, so a UI run never opens
+a `CLMonitor` or starts a Core Location service. `UITestLocationTracker` and
+`UITestSignificantLocationMonitor` deliver a fix only under `-uiTestingLocation`: the monitor
+delivers the one fixed fix right after `start()`, so the Always producer is deterministic too.
 `App/UITestAddressSeams.swift` holds `UITestAddressGeocoder` and `UITestAddressAutocomplete`, which
 answer from fixed values and never touch the network
-([worksites.md](../features/worksites.md#testing-the-worksite-screens)), and `UITestClockNotifier`,
-which records every request and never posts, so no notification reaches the system.
+([worksites.md](../features/worksites.md#testing-the-worksite-screens)), `UITestClockNotifier`,
+which posts nothing, so no notification reaches the system, and `UITestCacheCleaner`, which removes
+nothing, so Delete All Data never empties the simulator app's real Caches directory.
+`legalDocumentSource` is not faked: UI tests read the real bundled documents.
 `UITestAppContainer.makeAppStartup()` forwards to the production one, so `GeofenceEventRelay`
 starts at launch and `LocationFeatureCoordinator` starts once the app is active, with production
 placement. The same goes for `AttendanceAutoClockController` and for
@@ -227,10 +241,11 @@ needs a region event changes these fakes first. No UI test can tap a notificatio
 | Suite | Reference for |
 | --- | --- |
 | `AttendanceHomeUITests` | the home screen and clock button |
+| `IntroUITests` | the intro absent by default, playing under `-uiTestingIntro`, and a tap skipping it |
 | `LocationPermissionUITests` | permission sheets and the setup chip |
 | `LocationHomeUITests` | the location control, the pill, and the detail screen |
-| `WorksitesUITests` | the worksite list, the switch alert, and registration |
-| `SettingsUITests` | the preference picker, the notifications note, the reverse-geocode toggle, and delete all data |
+| `WorksitesUITests` | the worksite list, the remove and switch alerts, and registration |
+| `SettingsUITests` | the preference picker, the notifications note, the reverse-geocode toggle, delete all data, and the Legal section |
 
 Query elements by accessibility identifier (`attendance.clockButton`), never by visible text,
 because text is localized. Identifiers are defined once in `AccessibilityID.swift` in the app
@@ -280,7 +295,7 @@ chip variants, the pill, the detail screen). iOS has no screenshot tool yet. Opt
 - `ImageRenderer` in a unit test with a small in-house comparator (no dependency).
 - `swift-snapshot-testing` (a third-party package, needs approval per ADR 0004).
 
-<!-- TODO(developer): choose the screenshot approach and record it as ADR 0005. -->
+<!-- TODO(developer): choose the screenshot approach and record it as the next ADR (0006 or later). -->
 
 Until this is decided, do not add a screenshot test, and say in the pull request that the
 appearance of new components is unverified by automation.

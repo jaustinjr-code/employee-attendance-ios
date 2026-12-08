@@ -9,8 +9,15 @@ struct WorksitesUiState: Equatable {
     var activeClockedIn = false
     /// A switch the user asked for while clocked in, waiting on their answer.
     var pendingSwitch: PendingSwitch?
+    /// A removal the user asked for, waiting on their answer (WCAG 3.3.4: confirm before deleting).
+    var pendingRemoval: PendingRemoval?
 
     var activeWorksite: WorkLocation? { worksites.first { $0.id == activeId } }
+
+    struct PendingRemoval: Equatable {
+        let id: String
+        let name: String
+    }
 
     /// A request to make `targetId` active that clocks the user out of `currentName` first.
     struct PendingSwitch: Equatable {

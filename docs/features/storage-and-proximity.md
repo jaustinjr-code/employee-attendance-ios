@@ -58,8 +58,10 @@ what a repository does when a file exists but cannot be read are recorded in
 
 A new `SecureStore`-backed store must conform to `Reseedable` **and** be added to the reseeder list
 in `DefaultAppContainer`, before `ProximityRepository`. A store left off the list never recovers
-from a locked launch, and no test catches the omission yet (the guard test is a follow-up in
-[settings-and-notifications.md](settings-and-notifications.md#known-issues-and-follow-ups)).
+from a locked launch. `everyStoreRecoversAndPersistsAfterUnlock` in
+`Coordination/AppGraphStartupPlacementTests.swift` marks every key unreadable, fires the signal, and
+expects every store to write again, so it fails for a store left off the list. Add the new key to
+that test.
 
 A single setting with a default skips steps 1 to 6: wrap a `DegradedSetting<Value>` as
 `DefaultPrivacySettingsStore` and `DefaultClockNotificationSettingsStore` do, forward `reseed()` and
@@ -132,11 +134,11 @@ needs a fake in tests.
 ## Adding startup work
 
 `DefaultAppContainer.makeAppStartup()` builds `ProtectedDataReseeder` and returns an `AppStartup`
-with `launchTasks: [attendanceAutoClockController, geofenceEventRelay]` and `foregroundTasks:
-[locationFeatureCoordinator]`. Wrap new app-lifetime work in a `StartupTask` (or
+with `launchTasks: [attendanceAutoClockController, geofenceEventRelay, trackingLaunchTask]` and
+`foregroundTasks: [locationFeatureCoordinator]`. Wrap new app-lifetime work in a `StartupTask` (or
 `ClosureStartupTask`) and add it to the list that matches overview section 8: launch tasks for work
-that must observe events with no scene, foreground tasks for work that requests authorization or
-starts a background session.
+that must observe or re-arm something with no scene, foreground tasks for work that must not run
+before the first unlock, such as the region reconcile. No startup task requests authorization.
 
 If the task subscribes to a stream that does not replay, such as `ProximityRepository.events`,
 subscribe in `prepare()` and keep it synchronous and idempotent, as
@@ -156,7 +158,7 @@ checks the placement.
 | `Storage/ProtectedFileStoreTests.swift` | round trip, relaunch, backup exclusion, protection constants, the device-only on-disk protection check, unreadable entries |
 | `Location/ProximityRepositoryTests.swift` | events and dedupe, relaunch seeded `inside`, target switch, concurrency, an unreadable store, the re-seed merge cases |
 | `Location/ProximityCalculatorTests.swift` | hysteresis and real `CLLocation` distances |
-| `Location/GeofenceTargetTests.swift`, `Location/WorkLocationTests.swift` | validation, decode validation, radius presets |
+| `Location/GeofenceTargetTests.swift`, `Location/WorkLocationTests.swift` | validation, decode validation, radius presets, `geofenceTarget()` returning `nil` instead of crashing |
 | `Location/DefaultWorkLocationRepositoryTests.swift` | register, set active, remove, fallback, persistence, remote mirroring, an unreadable store, the re-seed merge, `clearAll()` while degraded |
 | `Attendance/DefaultAttendanceRepositoryTests.swift` | the event log, undo, persistence, remote mirroring, an unreadable store, the re-seed merge, `clearAll()` while degraded |
 | `Storage/DegradedPersistenceTests.swift` | the latch, a corrupt versus an unreadable load, `recover()`, a degraded repository recovering through the reseeder and then persisting, `ProximityRepository.currentProximityTargetId` |
@@ -164,6 +166,7 @@ checks the placement.
 | `Storage/ProtectedDataReseederTests.swift` | the re-seed order on each signal, exactly one subscription, release, weak targets, no-op for healthy stores |
 | `Settings/PrivacySettingsStoreTests.swift`, `Settings/ClockNotificationSettingsStoreTests.swift` | each store's default, persistence, `clearAll()`, a corrupt or unreadable entry, the re-seed merge, `clearAll()` while degraded |
 | `Startup/AppStartupTests.swift` | launch versus foreground tasks, error containment, `UIApplicationForegroundGate` |
+| `Coordination/AppGraphStartupPlacementTests.swift` | `everyStoreRecoversAndPersistsAfterUnlock`, the reseeder list guard, through the real container |
 | `Startup/AppStartupPrepareTests.swift` | `prepare()` on every launch task before any runs, foreground tasks prepared when the gate releases, a task with no `prepare()` |
 | `Units/DistanceFormatterTests.swift` | metric and imperial rendering of the radius presets |
 
