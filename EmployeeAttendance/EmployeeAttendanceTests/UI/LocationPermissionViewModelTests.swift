@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import EmployeeAttendance
@@ -44,7 +45,29 @@ struct LocationPermissionViewModelTests {
     ])
     func computePromptPolicy(_ policy: PolicyCase) {
         let state = LocationPermissionState(accessLevel: policy.level, requiresSettings: policy.requiresSettings)
-        #expect(LocationPermissionUiState.computePrompt(permission: state, dismissed: policy.dismissed) == policy.expected)
+        #expect(LocationPermissionUiState.computePrompt(permission: state, dismissed: policy.dismissed, hasActiveWorksite: true) == policy.expected)
+    }
+
+    @Test func theUpgradeIsOfferedOnlyOnceAWorksiteIsActive() {
+        let whenInUse = LocationPermissionState(accessLevel: .whenInUse)
+        #expect(LocationPermissionUiState.computePrompt(permission: whenInUse, dismissed: [], hasActiveWorksite: false) == nil)
+        #expect(LocationPermissionUiState.computePrompt(permission: whenInUse, dismissed: [], hasActiveWorksite: true) == .upgradeToAlways)
+        // The first prompt does not wait for a worksite.
+        #expect(LocationPermissionUiState.computePrompt(permission: .notDetermined, dismissed: [], hasActiveWorksite: false) == .enableForeground)
+    }
+
+    @Test func registeringAWorksiteSurfacesTheUpgradeAndRemovingItWithdrawsIt() {
+        let repository = FakeLocationPermissionRepository(permission: LocationPermissionState(accessLevel: .whenInUse, isPrecise: true))
+        let worksites = DefaultWorkLocationRepository(store: InMemorySecureStore())
+        let viewModel = LocationPermissionViewModel(
+            repository: repository,
+            hasActiveWorksite: worksites.activeWorkLocation.map { $0 != nil }.eraseToAnyPublisher()
+        )
+        #expect(viewModel.uiState.visiblePrompt == nil)
+        worksites.registerWorkLocation(try! WorkLocation(id: "a", name: "A", latitude: 1, longitude: 1, radiusMeters: 100))
+        #expect(viewModel.uiState.visiblePrompt == .upgradeToAlways)
+        worksites.removeWorkLocation(id: "a")
+        #expect(viewModel.uiState.visiblePrompt == nil)
     }
 
     @Test func noPermissionShowsTheEnablePrompt() {

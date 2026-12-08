@@ -56,8 +56,7 @@ final class LocationPermissionUITests: XCTestCase {
     func testChipLabelFollowsAccessLevel() {
         for (access, label) in [("none", Label.setUp), ("whenInUse", Label.addWorksite), ("always", Label.addWorksite)] {
             let app = launch(access: access)
-            // The rationale auto-presents for none and whenInUse. The chip sits behind it, still in
-            // the hierarchy.
+            // The rationale auto-presents for none. The chip sits behind it, still in the hierarchy.
             XCTAssertTrue(chip(app).waitForExistence(timeout: 5), access)
             XCTAssertEqual(chip(app).label, label, access)
             app.terminate()
@@ -99,16 +98,21 @@ final class LocationPermissionUITests: XCTestCase {
         XCTAssertTrue(app.buttons[ID.confirm].waitForExistence(timeout: 5))
     }
 
-    func testEnablingFromTheRationaleGrantsWhileUsingAndOffersTheUpgrade() {
-        let app = launch(access: "none")
+    func testEnablingFromTheRationaleGrantsWhileUsingAndOffersTheUpgradeOnceAWorksiteExists() {
+        let app = launch(access: "none", worksites: 1)
         let confirm = app.buttons[ID.confirm]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
 
-        // The fake grants While Using. The chip says so, and the upgrade rationale follows (P4).
-        waitForLabel(chip(app), Label.addWorksite)
-        XCTAssertTrue(app.buttons[ID.confirm].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons[ID.confirm].label, "Allow All the Time")
+        // The fake grants While Using. With a worksite the upgrade rationale follows (P4).
+        let upgrade = NSPredicate(format: "label == %@", "Allow All the Time")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: upgrade, object: app.buttons[ID.confirm])], timeout: 5), .completed)
+    }
+
+    func testWhileUsingWithNoWorksiteIsNotAskedToUpgrade() {
+        let app = launch(access: "whenInUse", worksites: 0)
+        XCTAssertTrue(chip(app).waitForExistence(timeout: 5))
+        assertNoDialog(app)
     }
 
     // MARK: upgrade (P4)

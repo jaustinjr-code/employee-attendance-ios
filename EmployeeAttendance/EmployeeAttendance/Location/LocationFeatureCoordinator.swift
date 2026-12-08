@@ -17,9 +17,9 @@ import OSLog
 ///    dedupes state. With no active worksite it resets proximity.
 ///
 /// ### Placement
-/// A `foregroundTasks` entry in `AppStartup` (overview section 8): the controller creates a
-/// `CLBackgroundActivitySession`, which must not happen during a background relaunch. The region
-/// events themselves are awaited by `GeofenceEventRelay`, a launch task.
+/// A `foregroundTasks` entry in `AppStartup` (overview section 8): the controller starts significant-change
+/// monitoring and the registrar registers regions, neither of which belongs in a background relaunch with
+/// no scene. The region events themselves are awaited by `GeofenceEventRelay`, a launch task.
 ///
 /// The foreground collector is NOT started here, matching Android, where the coordinator only
 /// observes `latestLocation`. `LocationViewModel` owns the collector and starts it when
@@ -49,7 +49,6 @@ final class LocationFeatureCoordinator: StartupTask {
     private let registrar: any GeofenceRegistrar
     private let locationState: any LocationStateRepository
     private let proximityUpdater: any ProximityUpdater
-    private let activation: any AppActivationSignal
     private let currentProximity: () -> ProximityState
     private let currentProximityTargetId: () -> String?
     private let logger = AppLog.logger("LocationFeatureCoordinator")
@@ -62,7 +61,6 @@ final class LocationFeatureCoordinator: StartupTask {
         registrar: any GeofenceRegistrar,
         locationState: any LocationStateRepository,
         proximityUpdater: any ProximityUpdater,
-        activation: any AppActivationSignal,
         currentProximity: @escaping () -> ProximityState,
         currentProximityTargetId: @escaping () -> String?
     ) {
@@ -72,7 +70,6 @@ final class LocationFeatureCoordinator: StartupTask {
         self.registrar = registrar
         self.locationState = locationState
         self.proximityUpdater = proximityUpdater
-        self.activation = activation
         self.currentProximity = currentProximity
         self.currentProximityTargetId = currentProximityTargetId
     }
@@ -97,16 +94,12 @@ final class LocationFeatureCoordinator: StartupTask {
         .sink { [weak self] fix, activeWorkLocation in
             guard let self else { return }
             if let fix, let activeWorkLocation {
-                proximityUpdater.onLocation(fix, target: activeWorkLocation.geofenceTarget())
+                // A worksite whose geometry cannot project is skipped, never fatal.
+                guard let target = activeWorkLocation.geofenceTarget() else { return }
+                proximityUpdater.onLocation(fix, target: target)
             } else if activeWorkLocation == nil {
                 proximityUpdater.reset()
             }
-        }
-
-        // Each activation re-checks a session the OS never confirmed (an Always grant can land while
-        // the app is inactive). Synchronous, so it cannot interleave with a reconcile's `sync`.
-        let activationPipeline = activation.didBecomeActive.sink { [weak self] in
-            self?.revalidateIfBackgroundStillSelected()
         }
 
         // Pipeline 1. Only the newest unprocessed input matters, hence a buffer of one.
@@ -124,7 +117,6 @@ final class LocationFeatureCoordinator: StartupTask {
         // controller, both of which tolerate a trailing call, and nothing waits on its result.
         defer {
             proximityPipeline.cancel()
-            activationPipeline.cancel()
             reconcilePipeline.cancel()
             continuation.finish()
             inFlight?.cancel()
@@ -137,18 +129,6 @@ final class LocationFeatureCoordinator: StartupTask {
         }
     }
 
-    /// The controller's producer is the one chosen by the last `sync`. A permission or worksite change
-    /// can land before the reconcile that acts on it, so recompute the producer from the current inputs
-    /// and do no work unless it is still `.background` (Minor 4).
-    private func revalidateIfBackgroundStillSelected() {
-        let producer = LocationProducer.select(
-            access: permissionRepository.currentPermission.accessLevel,
-            hasActiveWorksite: workLocationRepository.currentActiveWorkLocation != nil
-        )
-        guard producer == .background else { return }
-        trackingController.revalidate()
-    }
-
     private func reconcile(_ input: Inputs) async {
         let activeWorkLocation = input.activeWorkLocation
         logger.debug("reconcile: access=\(input.permission.accessLevel.rawValue, privacy: .public) location=\(activeWorkLocation?.id ?? "none", privacy: .private)")
@@ -158,8 +138,8 @@ final class LocationFeatureCoordinator: StartupTask {
         // A region needs background access to be useful, and a worksite to watch. Otherwise make
         // sure none lingers (parity G5).
         do {
-            if input.permission.supportsBackgroundTracking, let activeWorkLocation {
-                let target = activeWorkLocation.geofenceTarget()
+            if input.permission.supportsBackgroundTracking, let activeWorkLocation,
+               let target = activeWorkLocation.geofenceTarget() {
                 // The proximity state describes one target, the one it was last committed for. Only
                 // for that target does it seed the OS state; for any other it says nothing. Checking
                 // the id also covers the first registration of a run, where the persisted state may

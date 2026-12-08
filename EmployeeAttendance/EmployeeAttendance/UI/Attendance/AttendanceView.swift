@@ -24,10 +24,16 @@ struct AttendanceView: View {
             )
             .onChange(of: context.date) { _, _ in viewModel.refreshDate() }
         }
+        // A clock in or out can happen off screen (an automatic one, or a notification action), so
+        // announce the new status line for VoiceOver users (WCAG 4.1.3).
+        .onChange(of: viewModel.uiState.status) { _, status in
+            if let status {
+                AccessibilityNotification.Announcement(String(localized: status.message)).post()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 viewModel.refreshDate()
-                locationViewModel.onSceneBecameActive()
             }
         }
     }

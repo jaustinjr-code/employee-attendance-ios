@@ -32,20 +32,24 @@ final class AttendanceAutoClockController: StartupTask {
     private let now: () -> Date
     private let outbox = BestEffortMirror(label: "ClockNotifications")
     private let logger = AppLog.logger("AutoClock")
+    private let eraseGeneration: EraseGeneration
     private var hasStarted = false
     private var subscription: AnyCancellable?
 
     /// - Parameters:
     ///   - events: `ProximityRepository.events`.
     ///   - now: the clock for event timestamps. Tests control it.
+    ///   - eraseGeneration: shared with `DefaultAppDataEraser`, so a post queued before an erase is dropped.
     init(
         events: AnyPublisher<ProximityEvent, Never>,
         workLocationRepository: any WorkLocationRepository,
         attendanceRepository: any AttendanceRepository,
         notifier: any ClockNotifier,
         settings: any ClockNotificationSettingsStore,
-        now: @escaping () -> Date = { Date() }
+        now: @escaping () -> Date = { Date() },
+        eraseGeneration: EraseGeneration
     ) {
+        self.eraseGeneration = eraseGeneration
         self.events = events
         self.workLocationRepository = workLocationRepository
         self.attendanceRepository = attendanceRepository
@@ -107,7 +111,13 @@ final class AttendanceAutoClockController: StartupTask {
             payload: ClockNotificationPayload(locationId: worksite.id, type: type, timestamp: timestamp, source: .auto)
         )
         let notifier = notifier
-        outbox.enqueue { await notifier.post(request) }
+        let generation = eraseGeneration
+        let queuedAt = generation.current
+        outbox.enqueue {
+            // "Delete all data" ran after this was queued: the notification is about erased data.
+            guard generation.current == queuedAt else { return }
+            await notifier.post(request)
+        }
     }
 
     /// Suspends until queued notifications have been handed to the notifier. For tests.

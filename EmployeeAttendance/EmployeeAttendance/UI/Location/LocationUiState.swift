@@ -38,8 +38,8 @@ struct LocationUiState: Equatable {
 
     /// Meters from the latest fix to the active worksite's center, or nil without both.
     var distanceMeters: Double? {
-        guard let latestLocation, let activeWorkLocation else { return nil }
-        return ProximityCalculator.distanceMeters(from: latestLocation.coordinate, to: activeWorkLocation.geofenceTarget())
+        guard let latestLocation, let target = activeWorkLocation?.geofenceTarget() else { return nil }
+        return ProximityCalculator.distanceMeters(from: latestLocation.coordinate, to: target)
     }
 
     /// The producer that runs for this access and worksite. The one place that rule lives is

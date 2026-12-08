@@ -17,6 +17,8 @@ workflow opens a follow-up documentation pull request after code lands on `v2` o
 | Changed a convention | `coding-guidelines.md` first, then the agent definitions in `.claude/agents/` (local files) |
 | Changed the build, test, or CI setup | `playbooks/testing.md`, `onboarding.md`, `scripts/validate.sh` comments |
 | Made a technology decision | a new ADR in `architecture/decisions/`, linked from overview section 9 |
+| Replaced an architectural pattern | the previous shape appended to `architecture/legacy.md`, plus the ADR |
+| Changed code the privacy policy describes | `Resources/Legal/privacy_policy.md` and its effective date ([legal.md](../features/legal.md#keeping-the-privacy-policy-true)), and [app-store-readiness.md](app-store-readiness.md) if the manifest or label changes |
 
 ---
 

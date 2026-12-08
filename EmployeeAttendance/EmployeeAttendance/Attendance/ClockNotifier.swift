@@ -99,13 +99,20 @@ protocol ClockNotifier: AnyObject {
 /// Pure construction of the notification categories and content, so they are unit-testable.
 nonisolated enum ClockNotificationCatalog {
     static func categories() -> Set<UNNotificationCategory> {
-        let undo = UNNotificationAction(identifier: ClockNotificationIdentifiers.undoAction, title: ClockNotificationContent.undoActionTitle, options: [])
-        let confirm = UNNotificationAction(identifier: ClockNotificationIdentifiers.confirmAction, title: ClockNotificationContent.confirmActionTitle, options: [])
+        // Undo and Confirm change the attendance record, so they need the device unlocked.
+        let undo = UNNotificationAction(identifier: ClockNotificationIdentifiers.undoAction, title: ClockNotificationContent.undoActionTitle, options: [.authenticationRequired])
+        let confirm = UNNotificationAction(identifier: ClockNotificationIdentifiers.confirmAction, title: ClockNotificationContent.confirmActionTitle, options: [.authenticationRequired])
         let dismiss = UNNotificationAction(identifier: ClockNotificationIdentifiers.dismissAction, title: ClockNotificationContent.dismissActionTitle, options: [])
+        func category(_ identifier: String, _ actions: [UNNotificationAction]) -> UNNotificationCategory {
+            UNNotificationCategory(
+                identifier: identifier, actions: actions, intentIdentifiers: [],
+                hiddenPreviewsBodyPlaceholder: ClockNotificationContent.hiddenPreviewPlaceholder, options: []
+            )
+        }
         return [
-            UNNotificationCategory(identifier: ClockNotificationIdentifiers.undoCategory, actions: [undo], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: ClockNotificationIdentifiers.confirmCategory, actions: [confirm, dismiss], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: ClockNotificationIdentifiers.recordedCategory, actions: [], intentIdentifiers: [], options: []),
+            category(ClockNotificationIdentifiers.undoCategory, [undo]),
+            category(ClockNotificationIdentifiers.confirmCategory, [confirm, dismiss]),
+            category(ClockNotificationIdentifiers.recordedCategory, []),
         ]
     }
 

@@ -5,7 +5,6 @@ import XCTest
 @MainActor
 final class AttendanceHomeUITests: XCTestCase {
     private enum ID {
-        static let profileButton = "main.profileButton"
         static let settingsButton = "main.settingsButton"
         static let greeting = "attendance.greeting"
         static let date = "attendance.date"
@@ -61,7 +60,6 @@ final class AttendanceHomeUITests: XCTestCase {
 
     func testSettingsButtonOpensSettings() {
         let app = launchApp()
-        XCTAssertTrue(app.buttons[ID.profileButton].waitForExistence(timeout: 5))
         let settings = app.buttons[ID.settingsButton]
         XCTAssertTrue(settings.exists)
         settings.tap()

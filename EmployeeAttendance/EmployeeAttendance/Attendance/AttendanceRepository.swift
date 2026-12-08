@@ -113,7 +113,7 @@ final class DefaultAttendanceRepository: AttendanceRepository, Reseedable {
         now: @escaping () -> Date = { Date() }
     ) {
         self.store = store
-                self.remote = remote
+        self.remote = remote
         self.now = now
         let loaded = degraded.load(Stored.self, forKey: Self.storeKey, from: store, logger: logger)?.events ?? []
         events = loaded

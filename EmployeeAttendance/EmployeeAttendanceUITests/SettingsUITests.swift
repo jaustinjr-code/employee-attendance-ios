@@ -145,4 +145,36 @@ final class SettingsUITests: XCTestCase {
         app.buttons[ID.worksitesButton].tap()
         XCTAssertTrue(element(app, ID.empty).waitForExistence(timeout: 5))
     }
+
+    // MARK: Legal
+
+    func testLegalSectionOpensThePrivacyPolicyWithItsTitleHeading() {
+        let app = UITestSupport.launch()
+        openSettings(app)
+        let row = element(app, "settings.legal.privacy-policy")
+        scrollTo(row, in: app)
+        row.tap()
+        let heading = app.staticTexts.matching(identifier: "legal.heading").firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        XCTAssertEqual(heading.label, "Privacy Policy")
+        XCTAssertTrue(app.navigationBars["Privacy Policy"].exists)
+    }
+
+    func testLegalSectionListsSupportAndContactSupport() {
+        let app = UITestSupport.launch()
+        openSettings(app)
+        let support = element(app, "settings.legal.support")
+        scrollTo(support, in: app)
+        XCTAssertTrue(support.exists)
+        XCTAssertTrue(element(app, "settings.contactSupport").exists)
+    }
+
+    /// The legal rows sit below the fold of the Settings scroll view.
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        var swipes = 0
+        while !element.isHittable, swipes < 6 {
+            app.swipeUp()
+            swipes += 1
+        }
+    }
 }

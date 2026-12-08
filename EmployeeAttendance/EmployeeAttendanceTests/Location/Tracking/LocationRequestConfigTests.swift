@@ -19,12 +19,6 @@ struct LocationRequestConfigTests {
         #expect(try LocationRequestConfig(priority: .balanced, minimumIntervalSeconds: 0).minimumIntervalSeconds == 0)
     }
 
-    @Test func backgroundIsLowerPowerThanTheForegroundPolicy() {
-        let acquiring = LocationPowerPolicy.foregroundConfig(proximity: .unknown)
-        #expect(LocationRequestConfig.background.minimumIntervalSeconds > acquiring.minimumIntervalSeconds)
-        #expect(LocationRequestConfig.background.priority == .lowPower)
-    }
-
     @Test func priorityMapsToLiveConfiguration() {
         #expect(LocationPriority.highAccuracy.liveConfiguration == .otherNavigation)
         #expect(LocationPriority.balanced.liveConfiguration == .default)

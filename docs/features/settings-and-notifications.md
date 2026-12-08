@@ -3,8 +3,9 @@
 Auto clock turns each arrival at or departure from a registered worksite into an attendance record,
 with the visibility the user chose: silent, a notification with Undo, or a notification that asks
 for confirmation first. The settings screen holds that choice, the reverse-geocode privacy toggle,
-and "Delete all data". This delivers parity rows A2 (the Undo action), A3, A4, A5 (diverges), A6,
-S1, S2, S3, and the notification half of W2 and N4. The proximity events it consumes come from
+"Delete all data", and the Legal section. This delivers parity rows A2 (the Undo action), A3, A4,
+A5 (diverges), A6, S1, S2, S3, and the notification half of W2 and N4. The Legal section (S4) is
+described in [legal.md](legal.md). The proximity events it consumes come from
 [location-tracking.md](location-tracking.md), and the worksite switch notification is described in
 [worksites.md](worksites.md#confirming-a-switch-while-clocked-in).
 
@@ -19,7 +20,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `Settings/ClockNotificationPreference.swift` | `silent`, `notifyUndo` (the default), `confirm`. The raw values are persisted |
 | `Settings/ClockNotificationSettingsStore.swift` | `ClockNotificationSettingsStore` and `DefaultClockNotificationSettingsStore`, key `clock_notification_settings`, over `DegradedSetting` |
 | `Settings/PrivacySettingsStore.swift` | `PrivacySettingsStore`, `PrivacySettingsDefaults`, and `DefaultPrivacySettingsStore`, key `privacy_settings`, over `DegradedSetting` |
-| `Settings/AppDataEraser.swift` | `AppDataEraser` and `DefaultAppDataEraser` (S3) |
+| `Settings/AppDataEraser.swift` | `AppDataEraser` and `DefaultAppDataEraser` (S3), `EraseGeneration`, and `CacheCleaner` with `SystemCacheCleaner` |
 | `Storage/DegradedSetting.swift` | one persisted setting with a default, stored as `{"schemaVersion": 1, "value": ...}` ([ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-04-one-reseeder-in-a-fixed-order-and-settings-over-degradedsetting)) |
 | `Attendance/ClockNotificationStrategy.swift` | maps a preference to "record now or not" and "which notification", as a value |
 | `Attendance/AttendanceAutoClockController.swift` | the launch task that records each `ProximityEvent` and queues its notification |
@@ -29,7 +30,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `UI/Settings/SettingsView.swift`, `SettingsContentView.swift` | container (announcement, authorization refresh) and stateless body |
 | `UI/Settings/SettingsViewModel.swift`, `SettingsUiState.swift` | settings state, the two-step delete |
 | `UI/Settings/ClockNotificationPreference+Presentation.swift` | each preference's title, explanation, and accessibility identifier |
-| `App/UITestAddressSeams.swift` | `UITestClockNotifier`, which records and never posts |
+| `App/UITestAddressSeams.swift` | `UITestClockNotifier`, which posts nothing, and `UITestCacheCleaner`, which removes nothing |
 
 `DefaultAppContainer` builds the controller, the delegate, and the reseeder as `private lazy var`s,
 and exposes `clockNotificationSettingsStore`, `clockNotifier`, `notificationAuthorizer`,
@@ -88,6 +89,10 @@ The rules, each covered by `AttendanceAutoClockControllerTests`:
   timestamp comes from the container's `now`.
 - The post is queued in order on the controller's own `BestEffortMirror`, so a slow or failing post
   never delays or loses the record.
+- The queued post captures `EraseGeneration.current` and checks it again before posting. If Delete
+  All Data ran in between, the post is dropped, so no notification arrives about erased data. The
+  controller and `DefaultAppDataEraser` share one `EraseGeneration`, a private property of
+  `DefaultAppContainer` that neither initializer defaults.
 - The controller posts but never requests authorization.
 
 ### After a relaunch with no scene
@@ -126,6 +131,12 @@ they never change.
 | `clock.category.confirm` | `.confirm`, the `confirm` card | Confirm (`clock.action.confirm`), Dismiss (`clock.action.dismiss`) |
 | `clock.category.recorded` | `.recorded(withUndo: false)`, the W2 switch card | none |
 
+Undo and Confirm carry `.authenticationRequired`, because they change the attendance record: on a
+locked device iOS asks the user to unlock first. Dismiss does not. Every category sets
+`hiddenPreviewsBodyPlaceholder` to `ClockNotificationContent.hiddenPreviewPlaceholder` ("Attendance
+update"), so with previews hidden on the lock screen the worksite name stays private. The privacy
+policy states both ([legal.md](legal.md#keeping-the-privacy-policy-true)).
+
 Each request's identifier is `clock.<type>.<locationId>`, so a later card for the same worksite and
 type replaces the earlier one. The thread identifier is the worksite id. The default interruption
 level is kept, because time-sensitive needs an entitlement. While the app is in the foreground,
@@ -152,6 +163,7 @@ worksite name:
 | `attendance.notification.action.undo` | Undo |
 | `attendance.notification.action.confirm` | Confirm |
 | `attendance.notification.action.dismiss` | Dismiss |
+| `attendance.notification.hiddenPreview` | Attendance update |
 
 The worksite name is personal data. It appears in the notification the user asked for, and is
 logged only with `privacy: .private`.
@@ -218,6 +230,8 @@ reads it.
 | Auto clock-in behavior | a note under the confirm row | `settings.confirmNeedsNotificationsNote` | shown while notifications are not authorized |
 | Privacy (S2) | Look up address from location | `settings.reverseGeocodeToggle` | `onReverseGeocodeChanged(_:)` writes `PrivacySettingsStore`. The next capture on the registration form reads it ([worksites.md](worksites.md#geocoding-and-the-ios-26-split)) |
 | Your data (S3) | Delete All Data | `settings.deleteAll` | asks for confirmation, see the next section |
+| Legal (S4) | one row per `LegalDocument` | `settings.legal.privacy-policy`, `settings.legal.support` | pushes `Route.legalDocument(id:)` through `onOpenLegalDocument` ([legal.md](legal.md#settings-rows)) |
+| Legal | Contact Support | `settings.contactSupport` | opens `SupportContact.mailtoURL` in the mail app. Hidden when the URL is `nil` |
 
 The note reads `NotificationAuthorizer.isAuthorized()`, which is read-only. `SettingsView` calls
 `refreshNotificationAuthorization()` when it appears and whenever the scene becomes active, so a
@@ -239,11 +253,15 @@ screen goes away, so a confirmed delete always completes.
 
 `DefaultAppDataEraser.eraseAll()` runs in this order:
 
-1. `GeofenceRegistrar.clear()`, so no region event arrives for a worksite about to vanish.
-2. `ClockNotifier.removeAll()`, which removes every pending and delivered notification whose
+1. `EraseGeneration.advance()`, before anything suspends, so a clock notification already queued
+   sees a stale generation and is dropped.
+2. `GeofenceRegistrar.clear()`, so no region event arrives for a worksite about to vanish.
+3. `ClockNotifier.removeAll()`, which removes every pending and delivered notification whose
    identifier starts with `clock.`.
-3. Every store's `clearAll()`, synchronously with no suspension between them: proximity, attendance,
+4. Every store's `clearAll()`, synchronously with no suspension between them: proximity, attendance,
    worksites, the permission state, the privacy settings, the clock settings, then the latest fix.
+5. `CacheCleaner.clearAll()`: `URLCache.shared` and the contents of the app's Caches directory,
+   which can hold map tiles and geocoding responses.
 
 | Store | `clearAll()` |
 | --- | --- |
@@ -251,6 +269,10 @@ screen goes away, so a confirmed delete always completes.
 | `DefaultAttendanceRepository`, `DefaultWorkLocationRepository`, both settings stores | remove the entry and resume persisting, even while degraded |
 | `DefaultLocationPermissionRepository` | clears dismissed prompts and keeps `hasRequestedAlways`, because iOS will not show the Always prompt again whatever the app deletes. While degraded it keeps the stored entry |
 | `DefaultLocationStateRepository` | forgets the latest fix and leaves `TrackingStatus` to the tracking controller |
+
+What this removes and keeps is stated in the privacy policy. A change to the list updates
+`Resources/Legal/privacy_policy.md` in the same change
+([legal.md](legal.md#keeping-the-privacy-policy-true)).
 
 After the erase the settings screen shows the defaults again. With location access granted, the
 home screen shows the Add Worksite chip in place of the pill, because no worksite is left.
@@ -266,18 +288,19 @@ Unit tests drive every class here through fakes listed in
 | Test | Covers |
 | --- | --- |
 | `EmployeeAttendanceTests/Attendance/ClockNotificationStrategyTests.swift` | each preference's strategy and the default |
-| `EmployeeAttendanceTests/Attendance/AttendanceAutoClockControllerTests.swift` | each preference, the preference read per event, unknown and inactive targets, no duplicate filter, cancellation, `prepare()` before `run()`, a relaunch with no scene, no leak |
-| `EmployeeAttendanceTests/Attendance/ClockActionHandlerTests.swift` | Undo and its match rule and tolerance, Confirm at the tap time and for a removed worksite, ignored actions, malformed payloads, the payload round trip, the categories and their actions, content, request identifiers, which statuses can post |
+| `EmployeeAttendanceTests/Attendance/AttendanceAutoClockControllerTests.swift` | each preference, the preference read per event, unknown and inactive targets, no duplicate filter, cancellation, a post queued before an erase dropped and one after it posted, `prepare()` before `run()`, a relaunch with no scene, no leak |
+| `EmployeeAttendanceTests/Attendance/ClockActionHandlerTests.swift` | Undo and its match rule and tolerance, Confirm at the tap time and for a removed worksite, ignored actions, malformed payloads, the payload round trip, the categories and their actions with `.authenticationRequired` and the hidden-preview placeholder, content, request identifiers, which statuses can post |
 | `EmployeeAttendanceTests/UI/NotificationStringsTests.swift` | the English titles and action titles |
 | `EmployeeAttendanceTests/Settings/ClockNotificationSettingsStoreTests.swift`, `EmployeeAttendanceTests/Storage/DegradedSettingTests.swift` | the default, persistence, an unknown stored value, the degraded and re-seed paths |
-| `EmployeeAttendanceTests/Settings/AppDataEraserTests.swift` | everything cleared, no `departed` on erase, `hasRequestedAlways` kept, idempotence, degraded stores |
+| `EmployeeAttendanceTests/Settings/AppDataEraserTests.swift` | everything cleared, no `departed` on erase, `hasRequestedAlways` kept, the generation advanced, `SystemCacheCleaner` emptying the cache and a temporary caches directory, idempotence, degraded stores |
+| `EmployeeAttendanceTests/UI/AppContainerEraseTests.swift` | through the real container: an arrival posting when nothing is erased, and a post queued before Delete All Data dropped |
 | `EmployeeAttendanceTests/UI/SettingsViewModelTests.swift` | the stored values, selection, the note and its read-only authorization check, the toggle, the two-step delete, the defaults after erase, release |
 | `EmployeeAttendanceTests/Coordination/AppGraphStartupPlacementTests.swift` | the launch order and the re-seed order through the real container ([testing.md](../playbooks/testing.md#rules-for-tests-in-this-repository)) |
-| `EmployeeAttendanceUITests/SettingsUITests.swift` | the default selection, choosing a preference and seeing it after reopening, the note only with `-uiTestingNotifications denied`, the toggle and its effect on a capture, cancelling and confirming Delete All Data |
+| `EmployeeAttendanceUITests/SettingsUITests.swift` | the default selection, choosing a preference and seeing it after reopening, the note only with `-uiTestingNotifications denied`, the toggle and its effect on a capture, cancelling and confirming Delete All Data, the Legal rows and Contact Support |
 | `EmployeeAttendanceUITests/LocationHomeUITests.swift` | arriving at the worksite clocking the user in automatically |
 
 UI tests never post a real notification. `UITestAppContainer` passes `UITestClockNotifier`, which
-records and never posts, and `-uiTestingNotifications denied` makes `UITestNotificationAuthorizer`
+posts nothing, and `UITestCacheCleaner`, which removes nothing, and `-uiTestingNotifications denied` makes `UITestNotificationAuthorizer`
 report notifications as off. A seeded worksite with the default fix auto clocks the user in at
 launch, so tests that drive the clock button launch with `withFix: false`. Both arguments are
 described in [testing.md](../playbooks/testing.md#ui-tests).
@@ -292,7 +315,7 @@ to them validated.
 | Behavior | Why automation misses it |
 | --- | --- |
 | Real notification delivery, the banner, and the list | every test uses `FakeClockNotifier` or `UITestClockNotifier` |
-| The Undo, Confirm, and Dismiss buttons on a delivered card | no UI test taps a notification, and no card is posted under `-uiTesting` |
+| The Undo, Confirm, and Dismiss buttons on a delivered card, including the unlock prompt for Undo and Confirm and the hidden-preview text | no UI test taps a notification, and no card is posted under `-uiTesting` |
 | A tap that launches a terminated app and reaches `ClockNotificationDelegate` | no test terminates the app and taps a notification |
 | A real background relaunch for a region event, recorded with no scene (A6, N3) | no test terminates and relaunches the app. The path is unit-tested through the real container |
 | A real locked-boot recovery, and the departure it clocks out | the simulator has no locked-boot state. The order is unit-tested with `FakeProtectedDataSignal` |
@@ -304,20 +327,21 @@ to them validated.
 
 | Id | Severity | Issue | Fix |
 | --- | --- | --- | --- |
-| Erase race | Minor | `DefaultAppDataEraser.eraseAll()` awaits `registrar.clear()` and `notifier.removeAll()` before clearing the stores (`AppDataEraser.swift`, line 58). A post already queued by the controller, or a late background fix, can land during or after the erase and survive it | not designed yet <!-- TODO(developer): decide how eraseAll() closes this window --> |
-| Reseeder guard | Minor | No test catches a `SecureStore`-backed store left off the reseeder list in `DefaultAppContainer` | add a test that marks every key unreadable, builds the container, fires the signal, and expects every key rewritten |
-| Stale comments | Minor | The `ProximityStateStore.isDegraded` doc comment still says a repository subscribes to `ProtectedDataSignal`, and a comment in `AppGraphStartupPlacementTests` still ties the launch order to the `launchTasks` array order, which `prepare()` made irrelevant | correct both comments in the next code change to those files |
+| Late fix after erase | Minor | A location fix delivered between `eraseAll()` and the coordinator's next reconcile (which stops monitoring once no worksite is left) can put a latest fix back in `DefaultLocationStateRepository`. It is in memory only, and with no worksite it changes no proximity or attendance | none planned |
 | N11 | Open | Instruments Leaks has not been run on the settings screen or the auto clock path. The leak checks are weak-reference release tests | run the [leak checks](../playbooks/testing.md#leak-checks) |
 | Appearance | Open | Component appearance is unverified by automation | decide the screenshot tool |
+
+The earlier erase race for a queued clock notification is closed by `EraseGeneration`. The
+reseeder guard is `everyStoreRecoversAndPersistsAfterUnlock` in
+`Coordination/AppGraphStartupPlacementTests.swift`. The stale comments in `ProximityStateStore` and
+`AppGraphStartupPlacementTests` are corrected.
 
 Related items tracked elsewhere:
 
 - The light-mode `Theme.Palette.accentText` contrast check, which also covers the settings screen's
-  selection and result icons, is in
+  selection and result icons and the Contact Support row, is in
   [location-permissions.md](location-permissions.md#known-issues-and-follow-ups).
-- M4 (an iOS 18 device check that a healthy `CLBackgroundActivitySession` emits a diagnostic),
-  Minor 3 (`awaitingFirstDiagnostic`, blocked on M4), and M9 (move the background producer to
-  significant-change monitoring) are in
+- The `TrackingLaunchTask` test follow-up is in
   [location-tracking.md](location-tracking.md#known-issues-and-follow-ups).
 - An in-app path back to the Always upgrade is an open option in
   [attendance-home.md](attendance-home.md#known-issues-and-follow-ups).

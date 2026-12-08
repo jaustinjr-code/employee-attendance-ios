@@ -29,8 +29,8 @@ protocol ProximityStateStore: AnyObject {
     func recoverIfDegraded() -> PersistedProximity?
 
     /// Whether the store was found unreadable and has not recovered, so `save` is being skipped. Only
-    /// the construction-time reads can set it, so a repository checks it once after seeding and
-    /// subscribes to `ProtectedDataSignal` only if it is true (M8).
+    /// the construction-time reads can set it. `ProtectedDataReseeder` calls the repository's `reseed()`,
+    /// which asks `recoverIfDegraded()`.
     var isDegraded: Bool { get }
 
     /// Deletes the stored state, even when the store is degraded (deleting everything leaves nothing to

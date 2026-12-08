@@ -3,12 +3,11 @@ import CoreLocation
 import Foundation
 import OSLog
 
-/// Runs the foreground location stream while a screen is visible, and only under While Using
-/// (parity T1, N2). Item 4's `LocationViewModel` owns one and calls `start()` when
-/// `LocationTrackingController.sync` returns `.foreground`, and `stop()` otherwise.
-///
-/// A collector and the background session must never run together: the caller starts this only for
-/// `LocationProducer.foreground`.
+/// Runs the foreground location stream while a scene is visible (parity T1, N2). `LocationViewModel` owns
+/// one and starts it when `LocationProducer.shouldRunForegroundCollector(sceneIsActive:)` says so: under
+/// While Using, and under Always too while a scene is active, for precise on-screen fixes. It stops it
+/// whenever the scene goes inactive. Under Always the cheap significant-change producer keeps running
+/// beside it; the collector is the only high-cadence stream, and it never runs outside a visible scene.
 protocol ForegroundLocationCollector: AnyObject {
     /// Whether a stream is currently open.
     var isCollecting: Bool { get }

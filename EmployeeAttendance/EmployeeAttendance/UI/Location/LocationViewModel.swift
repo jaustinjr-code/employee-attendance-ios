@@ -3,15 +3,18 @@ import Foundation
 import Observation
 
 /// Backs the home screen's location control and the detail screen, and owns the foreground half of
-/// the tracking pipeline: while the producer is `.foreground` (When In Use and an active worksite) it
-/// runs the `ForegroundLocationCollector`, which publishes fixes into `LocationStateRepository`.
+/// the tracking pipeline: while a scene is active and the producer calls for it, it runs the
+/// `ForegroundLocationCollector`, which publishes fixes into `LocationStateRepository`.
 /// `LocationFeatureCoordinator` turns those into proximity.
 ///
 /// Created once in `RootView` and shared by the attendance and detail destinations (overview
-/// section 5), so there is one collector. It never runs the collector under `.always`: the background
-/// session already supplies fixes, and a second stream would duplicate it (parity N2). The producer
-/// rule lives in `LocationProducer.select`; this view model only asks it, through
-/// `LocationUiState.producer`.
+/// section 5), so there is one collector. Under `.foreground` (When In Use) it is the only producer.
+/// Under `.background` (Always) significant-change monitoring supplies a fix only about every 500 m, so
+/// the collector runs ALONGSIDE it while the scene is active, to keep the on-screen distance and
+/// proximity precise; significant-change costs almost nothing, so this does not duplicate the stream
+/// (parity N2). When the scene is not active the collector stops. The rule is
+/// `LocationProducer.shouldRunForegroundCollector(sceneIsActive:)`, and the producer comes from
+/// `LocationProducer.select` through `LocationUiState.producer`.
 ///
 /// The manual clock buttons stay in `AttendanceViewModel`, which already owns the record they write
 /// and the F8 display rule (`AttendanceUiState`), so neither is duplicated here.
@@ -20,6 +23,8 @@ final class LocationViewModel {
     private(set) var uiState = LocationUiState()
 
     @ObservationIgnored private let collector: any ForegroundLocationCollector
+    /// This view model is created when the first scene is built, so the scene starts out active.
+    @ObservationIgnored private var sceneIsActive = true
     // Owned by this view model: the subscription ends when it is deallocated, so no repository keeps
     // it alive. The sink holds `self` weakly.
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
@@ -73,6 +78,13 @@ final class LocationViewModel {
 
     /// The scene became active: reopen the foreground stream if it ended on its own while away.
     func onSceneBecameActive() {
+        sceneIsActive = true
+        reconcileCollector()
+    }
+
+    /// The scene left the foreground (inactive or background): stop the collector.
+    func onSceneBecameInactive() {
+        sceneIsActive = false
         reconcileCollector()
     }
 
@@ -102,10 +114,9 @@ final class LocationViewModel {
     }
 
     private func reconcileCollector() {
-        switch uiState.producer {
-        case .foreground:
+        if uiState.producer.shouldRunForegroundCollector(sceneIsActive: sceneIsActive) {
             collector.start()
-        case .background, .none:
+        } else {
             collector.stop()
         }
     }

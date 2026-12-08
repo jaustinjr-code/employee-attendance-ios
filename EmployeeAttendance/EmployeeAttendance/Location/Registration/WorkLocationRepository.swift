@@ -26,6 +26,10 @@ protocol WorkLocationRepository: AnyObject {
     /// Removes a worksite. If it was active, the first remaining one becomes active.
     func removeWorkLocation(id: String)
 
+    /// True while the stored worksites could not be read (a locked-boot relaunch), so the empty list may not
+    /// be the truth. Becomes false once `ProtectedDataReseeder` has re-seeded. Read-only.
+    var isDegraded: Bool { get }
+
     /// Removes every worksite and clears the active selection. Backs "delete all data".
     func clearAll()
 }
@@ -49,6 +53,7 @@ final class DefaultWorkLocationRepository: WorkLocationRepository, Reseedable {
     var currentWorkLocations: [WorkLocation] { workLocationsSubject.value }
     var activeWorkLocation: AnyPublisher<WorkLocation?, Never> { activeSubject.eraseToAnyPublisher() }
     var currentActiveWorkLocation: WorkLocation? { activeSubject.value }
+    var isDegraded: Bool { degraded.isDegraded }
 
     private let store: any SecureStore
     private let remote: any WorkLocationRemoteDataSource

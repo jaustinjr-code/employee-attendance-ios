@@ -31,13 +31,13 @@ final class UITestAppContainer: AppContainer {
             makeLocationAuthorizer: { UITestLocationAuthorizer(access: access) },
             makeNotificationAuthorizer: { UITestNotificationAuthorizer(authorized: notifications) },
             makeLocationTracker: { UITestLocationTracker(fix: fix) },
-            makeBackgroundSession: { UITestBackgroundLocationSession() },
+            makeSignificantLocationMonitor: { UITestSignificantLocationMonitor(fix: fix) },
             makeGeofenceRegistrar: { UITestGeofenceRegistrar() },
             makeProtectedDataSignal: { UITestProtectedDataSignal() },
-            makeActivationSignal: { UITestActivationSignal() },
             makeAddressGeocoder: { UITestAddressGeocoder() },
             makeAddressAutocomplete: { UITestAddressAutocomplete() },
-            makeClockNotifier: { UITestClockNotifier() }
+            makeClockNotifier: { UITestClockNotifier() },
+            makeCacheCleaner: { UITestCacheCleaner() }
         )
         worksites.forEach(base.workLocationRepository.registerWorkLocation)
         if attendance == .autoClockOut {
@@ -64,6 +64,8 @@ final class UITestAppContainer: AppContainer {
     var clockNotificationSettingsStore: any ClockNotificationSettingsStore { base.clockNotificationSettingsStore }
     var clockNotifier: any ClockNotifier { base.clockNotifier }
     var notificationAuthorizer: any NotificationAuthorizer { base.notificationAuthorizer }
+    /// The real bundled documents: they are fixed files, so a UI test reads them deterministically.
+    var legalDocumentSource: any LegalDocumentSource { base.legalDocumentSource }
     var appDataEraser: any AppDataEraser { base.appDataEraser }
 
     func installNotificationHandling() {

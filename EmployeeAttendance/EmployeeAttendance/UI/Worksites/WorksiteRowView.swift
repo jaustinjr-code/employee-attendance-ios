@@ -7,15 +7,14 @@ struct WorksiteRowView: View {
     let isActive: Bool
     let onSetActive: () -> Void
     let onRemove: () -> Void
-
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.small) {
-            HStack(alignment: .firstTextBaseline) {
+            AdaptiveStack {
                 Text(worksite.name)
                     .font(Theme.Typography.rowTitle)
                     .foregroundStyle(Theme.Palette.primaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier(AccessibilityID.Worksites.rowName)
-                Spacer(minLength: Theme.Spacing.small)
                 if isActive {
                     Label {
                         Text(LocalizedStringResource("worksites.row.active"))
@@ -37,7 +36,7 @@ struct WorksiteRowView: View {
             Text(LocalizedStringResource("worksites.row.radius \(DistanceFormatter.format(meters: worksite.radiusMeters))"))
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Palette.secondaryText)
-            HStack(spacing: Theme.Spacing.medium) {
+            AdaptiveStack(spacing: Theme.Spacing.medium) {
                 if !isActive {
                     Button(action: onSetActive) {
                         Text(LocalizedStringResource("worksites.row.setActive"))
@@ -89,5 +88,12 @@ struct WorksiteRowView: View {
         .padding()
         .background(Theme.Palette.background)
         .dynamicTypeSize(.accessibility3)
+}
+
+#Preview("AX5") {
+    WorksiteRowView(worksite: LocationUiState.previewWorksite, isActive: false, onSetActive: {}, onRemove: {})
+        .padding()
+        .background(Theme.Palette.background)
+        .dynamicTypeSize(.accessibility5)
 }
 #endif

@@ -22,19 +22,29 @@ final class LocationPermissionViewModel {
     @ObservationIgnored private var notificationTask: Task<Void, Never>?
 
     static func make(_ container: AppContainer) -> LocationPermissionViewModel {
-        LocationPermissionViewModel(repository: container.locationPermissionRepository)
+        LocationPermissionViewModel(
+            repository: container.locationPermissionRepository,
+            hasActiveWorksite: container.workLocationRepository.activeWorkLocation.map { $0 != nil }.eraseToAnyPublisher()
+        )
     }
 
-    init(repository: any LocationPermissionRepository) {
+    /// - Parameter hasActiveWorksite: whether a worksite is active. The "Allow All the Time" upgrade is
+    ///   offered only once there is one, because it asks for access the app has no use for before that.
+    ///   Defaults to `true` so a caller that cares only about the first prompt need not pass it.
+    init(
+        repository: any LocationPermissionRepository,
+        hasActiveWorksite: AnyPublisher<Bool, Never> = Just(true).eraseToAnyPublisher()
+    ) {
         self.repository = repository
         uiState = Self.makeUiState(
             repository: repository,
             permission: repository.currentPermission,
-            promptState: repository.currentPromptState
+            promptState: repository.currentPromptState,
+            hasActiveWorksite: false
         )
-        Publishers.CombineLatest(repository.permission, repository.promptState)
-            .sink { [weak self] permission, promptState in
-                self?.apply(permission: permission, promptState: promptState)
+        Publishers.CombineLatest3(repository.permission, repository.promptState, hasActiveWorksite)
+            .sink { [weak self] permission, promptState, hasWorksite in
+                self?.apply(permission: permission, promptState: promptState, hasActiveWorksite: hasWorksite)
             }
             .store(in: &cancellables)
     }
@@ -96,18 +106,22 @@ final class LocationPermissionViewModel {
     private static func makeUiState(
         repository: any LocationPermissionRepository,
         permission: LocationPermissionState,
-        promptState: LocationPermissionPromptState
+        promptState: LocationPermissionPromptState,
+        hasActiveWorksite: Bool
     ) -> LocationPermissionUiState {
         LocationPermissionUiState(
             permission: permission,
             promptState: promptState,
+            hasActiveWorksite: hasActiveWorksite,
             requiresSettingsForForeground: repository.requiresSettings(for: .enableForeground),
             requiresSettingsForUpgrade: repository.requiresSettings(for: .upgradeToAlways)
         )
     }
 
-    private func apply(permission: LocationPermissionState, promptState: LocationPermissionPromptState) {
-        let updated = Self.makeUiState(repository: repository, permission: permission, promptState: promptState)
+    private func apply(permission: LocationPermissionState, promptState: LocationPermissionPromptState, hasActiveWorksite: Bool) {
+        let updated = Self.makeUiState(
+            repository: repository, permission: permission, promptState: promptState, hasActiveWorksite: hasActiveWorksite
+        )
         if updated != uiState { uiState = updated }
     }
 }

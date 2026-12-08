@@ -7,8 +7,6 @@ import Foundation
     private(set) var deletedIds: [String] = []
     var shouldFail = false
 
-    func fetchProvisionedWorkLocations() async throws -> [WorkLocation] { [] }
-
     func pushWorkLocation(_ location: WorkLocation) async throws {
         pushed.append(location)
         if shouldFail { throw FakeRemoteError() }

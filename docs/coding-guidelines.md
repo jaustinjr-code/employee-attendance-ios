@@ -65,7 +65,14 @@ These are the rules a change is reviewed against. Each rule states its reason. R
 - Every content view and component has `#Preview("Light")` and `#Preview("Dark")` (the second with
   `.preferredColorScheme(.dark)`). A component with only a light preview is incomplete.
 - Colors, fonts, and spacing come from `UI/Theme/`. No literal `Color(red:green:blue:)` or
-  `.font(.system(size:))` outside it. Reason: brand assets arrive later and should touch one folder.
+  `.font(.system(size:))` outside it. Reason: a brand change then touches one folder. A new color
+  token gets its contrast row in the `Theme.swift` comment
+  ([brand-and-launch.md](features/brand-and-launch.md#palette-and-contrast)).
+- In-app icons are SF Symbols available on iOS 17 (`Image(systemName:)`, `Label(_:systemImage:)`).
+  Do: `Image(systemName: "chevron.right")` in `SettingsContentView`. Don't: an icon drawn in code or
+  added to the asset catalog. Reason: symbols scale with Dynamic Type, adapt to Bold Text and
+  Increase Contrast, and need no artwork. Brand imagery (the app icon, `LaunchMark`, the intro
+  pieces) comes only from the pack in `design/brand/`, never redrawn.
 - Use Dynamic Type text styles (`.body`, `.headline`), never fixed point sizes.
 
 ---
@@ -93,7 +100,18 @@ The floor is WCAG 2.2 AA plus Apple's Human Interface Guidelines.
 - Decorative images use `.accessibilityHidden(true)` with a comment saying why.
 - Tap targets are at least 44 by 44 points. This is above the WCAG 2.5.8 floor of 24 by 24.
 - State is not conveyed by color alone. Inside and outside proximity carry text or an icon too.
-- Layouts work at the largest accessibility text size without truncating a control.
+- Layouts work at the largest accessibility text size without truncating a control. A row that
+  lays items side by side uses `AdaptiveStack`, which stacks them at accessibility sizes, as
+  `WorksiteRowView` does. Prefer a smaller text style at accessibility sizes (as `LiveClockView`
+  does with `Theme.Typography.clockAccessible`) over `minimumScaleFactor`, which undoes the user's
+  size choice.
+- A destructive action asks first (WCAG 3.3.4), as removing a worksite and Delete All Data do.
+- A state change that happens off screen is announced with `AccessibilityNotification.Announcement`,
+  as `AttendanceView` does for the clock status.
+- A sheet with a dismiss button maps the VoiceOver escape gesture to it with
+  `.accessibilityAction(.escape, _:)`.
+- Text colors that are not system colors have Increase Contrast variants
+  (`traits.accessibilityContrast == .high`, or a contrast appearance in the color set).
 - Every interactive element has an `AccessibilityID` for UI tests.
 
 ---
@@ -108,6 +126,9 @@ The floor is WCAG 2.2 AA plus Apple's Human Interface Guidelines.
   Reason: Android keeps them in encrypted preferences, and `UserDefaults` is a required-reason API
   that would add a privacy manifest entry.
 - Every required-reason API you call is declared in `PrivacyInfo.xcprivacy` in the same change.
+- A change to code the privacy policy describes updates `Resources/Legal/privacy_policy.md` in the
+  same change ([legal.md](features/legal.md#keeping-the-privacy-policy-true)). Reason: the policy
+  ships in the app and at the App Store URL, and a false policy is a review rejection.
 
 ---
 

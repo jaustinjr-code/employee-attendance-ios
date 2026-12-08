@@ -23,18 +23,3 @@ protocol StartupTask: AnyObject {
 extension StartupTask {
     func prepare() {}
 }
-
-/// A `StartupTask` built from a closure, for wiring in `DefaultAppContainer` and for tests.
-final class ClosureStartupTask: StartupTask {
-    let name: String
-    private let operation: @MainActor () async throws -> Void
-
-    init(name: String, operation: @escaping @MainActor () async throws -> Void) {
-        self.name = name
-        self.operation = operation
-    }
-
-    func run() async throws {
-        try await operation()
-    }
-}

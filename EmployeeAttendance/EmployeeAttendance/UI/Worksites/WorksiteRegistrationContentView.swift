@@ -56,9 +56,9 @@ struct WorksiteRegistrationContentView: View {
 
     private var radiusPicker: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.tiny) {
-            HStack {
+            AdaptiveStack(verticalAlignment: .center) {
                 fieldLabel("worksites.field.radius")
-                Spacer(minLength: Theme.Spacing.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Picker(selection: Binding(get: { uiState.radiusOption }, set: { onRadiusChange($0) })) {
                     ForEach(RadiusOption.allCases, id: \.self) { option in
                         Text(option.label).tag(option)
@@ -317,6 +317,9 @@ private func registrationPreview(_ state: WorksiteRegistrationUiState) -> some V
 #Preview("Light, address") { registrationPreview(.previewAddress) }
 #Preview("Dark, errors") { registrationPreview(.previewErrors).preferredColorScheme(.dark) }
 #Preview("Light, failed") { registrationPreview(.previewFailed) }
+#Preview("AX5") {
+    registrationPreview(.previewCaptured).dynamicTypeSize(.accessibility5)
+}
 #Preview("Dark, large text") {
     registrationPreview(.previewCaptured).dynamicTypeSize(.accessibility3).preferredColorScheme(.dark)
 }

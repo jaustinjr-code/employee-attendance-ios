@@ -1,13 +1,15 @@
 # Location Tracking and Region Monitoring
 
-Location tracking picks one producer of fixes for the current grant and active worksite, runs the
-background producer under Always, registers one OS region for the active worksite, and feeds fixes
-and region events into `ProximityRepository`. It delivers parity rows T1 to T6 (T1, T4, and T5
-diverge), G4 to G8, and N4, completes N9 with coarse location, and builds part of A6, N2, and
-N3. `LocationViewModel` reads it for the home pill and the detail screen and runs the foreground
+Location tracking picks the producers of fixes for the current grant, active worksite, and scene
+state, runs significant-change monitoring under Always, registers one OS region for the active
+worksite, and feeds fixes and region events into `ProximityRepository`. It delivers parity rows T1
+to T6 (T1, T3, T4, and T5 diverge), G4 to G8, N2, and N4, and builds part of A6 and N3.
+`LocationViewModel` reads it for the home pill and the detail screen and runs the foreground
 producer ([attendance-home.md](attendance-home.md#the-location-control)). The auto clock controller
 that turns proximity events into attendance is in
-[settings-and-notifications.md](settings-and-notifications.md#how-auto-clock-runs).
+[settings-and-notifications.md](settings-and-notifications.md#how-auto-clock-runs). Why there is no
+background stream is in
+[ADR 0005](../architecture/decisions/0005-significant-change-background-producer.md).
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 
@@ -20,49 +22,52 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/`.
 | `Location/Tracking/LocationSample.swift` | one fix, decoupled from `CLLocation`. A negative or NaN accuracy becomes `.greatestFiniteMagnitude` (T6) |
 | `Location/Tracking/LocationRequestConfig.swift` | `LocationPriority`, `LocationRequestConfig` (priority plus `minimumIntervalSeconds`), `MinimumIntervalFilter` |
 | `Location/Tracking/LocationPowerPolicy.swift` | the foreground cadence for each `ProximityState` (T2) |
-| `Location/Tracking/LocationProducer.swift` | `LocationProducer` and `select(access:hasActiveWorksite:)`, the one place that picks a producer |
+| `Location/Tracking/LocationProducer.swift` | `LocationProducer`, `select(access:hasActiveWorksite:)`, the one place that picks a producer, and `shouldRunForegroundCollector(sceneIsActive:)`, the one rule for the collector |
 | `Location/Tracking/LocationTracker.swift` | seam over `CLLocationUpdate.liveUpdates`, with `CoreLocationTracker` |
 | `Location/Tracking/LocationStateRepository.swift` | `TrackingStatus`, `LocationStateRepository`, `DefaultLocationStateRepository`: the latest fix and the status |
-| `Location/Tracking/BackgroundLocationSession.swift` | seam over `CLBackgroundActivitySession`, with `CoreLocationBackgroundSession` |
-| `Location/Tracking/LocationTrackingController.swift` | runs the background producer and publishes `TrackingStatus` |
-| `Location/Tracking/ForegroundLocationCollector.swift` | `ForegroundLocationCollector` and `DefaultForegroundLocationCollector`, the When In Use producer. Started and stopped by `LocationViewModel` |
+| `Location/Tracking/SignificantLocationMonitor.swift` | seam over `startMonitoringSignificantLocationChanges()`, with `CoreLocationSignificantMonitor` |
+| `Location/Tracking/LocationTrackingController.swift` | runs significant-change monitoring and publishes `TrackingStatus` |
+| `Location/Tracking/TrackingLaunchTask.swift` | the launch task that re-arms significant-change monitoring with no scene |
+| `Location/Tracking/ForegroundLocationCollector.swift` | `ForegroundLocationCollector` and `DefaultForegroundLocationCollector`, the high-cadence producer. Started and stopped by `LocationViewModel` |
 | `Location/Geofence/GeofenceRegistrar.swift` | `GeofenceRegistrar`, `RegionMonitor` over `CLMonitor`, `RegionRegistrationPlan`, `GeofenceTransition`, `GeofenceRegistrationError` |
 | `Location/Geofence/GeofenceEventRelay.swift` | the launch task that commits region events into `ProximityRepository` |
-| `Location/AppActivationSignal.swift` | seam over `UIApplication.didBecomeActiveNotification`, with `UIApplicationActivationSignal` |
 | `Location/LocationFeatureCoordinator.swift` | the foreground task that reconciles tracking and the region with permission and worksite, and feeds fixes to proximity |
 | `Storage/ProtectedDataSignal.swift` | seam over `UIApplication.protectedDataDidBecomeAvailableNotification`, which triggers the re-seed |
 | `Storage/ProtectedDataReseeder.swift` | `Reseedable` and `ProtectedDataReseeder`, the one subscriber to that signal, which re-seeds the stores in a fixed order |
-| `Info.plist` | `UIBackgroundModes` = `location` |
+| `App/RootView.swift` | turns `scenePhase` into `LocationViewModel.onSceneBecameActive()` and `onSceneBecameInactive()` |
 | `App/UITestLocationSeams.swift` | the UI-test fakes for every seam above |
 
-`DefaultAppContainer` wires all of it. `geofenceRegistrar` and `locationTrackingController` are
-private there, so only the coordinator and the relay can reach them. The factory parameters and
-the startup placement are in [overview.md section 4](../architecture/overview.md#4-dependency-injection).
+`Info.plist` declares no `UIBackgroundModes`. Significant-change monitoring and `CLMonitor` relaunch
+a terminated app without one.
+
+`DefaultAppContainer` wires all of it. `geofenceRegistrar`, `locationTrackingController`, and
+`trackingLaunchTask` are private there, so only the coordinator, the relay, and the launch task can
+reach them. The factory parameters and the startup placement are in
+[overview.md section 4](../architecture/overview.md#4-dependency-injection).
 
 ```mermaid
 flowchart LR
     subgraph launchTasks
         GER["GeofenceEventRelay"]
+        TLT["TrackingLaunchTask"]
     end
     subgraph foregroundTasks
         LFC["LocationFeatureCoordinator"]
     end
     LPR["LocationPermissionRepository"]
     WLR["WorkLocationRepository"]
-    AAS["AppActivationSignal"]
     LTC["LocationTrackingController"]
-    BLS["BackgroundLocationSession"]
-    LT["LocationTracker"]
+    SLM["SignificantLocationMonitor"]
     LSR["LocationStateRepository"]
     GR["GeofenceRegistrar"]
     PR["ProximityRepository"]
-    LPR -->|permission| LFC
+    LPR -->|permission| TLT & LFC
+    WLR -->|"activeWorkLocation, isDegraded"| TLT
     WLR -->|activeWorkLocation| LFC
-    AAS -->|didBecomeActive| LFC
-    LFC -->|"sync / revalidate()"| LTC
-    LTC -->|"start / stop"| BLS
-    BLS -->|onActiveChange| LTC
-    LTC -->|"locationUpdates(config:)"| LT
+    TLT -->|"sync(permission:hasActiveWorksite:)"| LTC
+    LFC -->|"sync(permission:hasActiveWorksite:)"| LTC
+    LTC -->|"start / stop"| SLM
+    SLM -->|onLocation| LTC
     LTC -->|"publishLocation / updateStatus"| LSR
     LSR -->|latestLocation| LFC
     LFC -->|"register / clear"| GR
@@ -75,83 +80,108 @@ The diagram leaves out the foreground producer, which the view layer owns. `Loca
 holds one `DefaultForegroundLocationCollector` from `AppContainer.makeForegroundLocationCollector()`.
 The collector reads `ProximityRepository.proximity` and writes into `LocationStateRepository`
 through its own `LocationTracker` stream. The diagram also leaves out `ProtectedDataReseeder` and
-`AttendanceAutoClockController`, the other launch task, which consumes `ProximityRepository.events`.
+`AttendanceAutoClockController`, the third launch task, which consumes `ProximityRepository.events`.
 
 ---
 
 ## Choosing the producer
 
-`LocationProducer.select(access:hasActiveWorksite:)` picks at most one producer, and
+`LocationProducer.select(access:hasActiveWorksite:)` picks one producer, and
 `LocationTrackingController.sync(permission:hasActiveWorksite:)` applies it and returns it.
 
-| Access | Active worksite | Producer | `TrackingStatus` |
-| --- | --- | --- | --- |
-| `always` | yes | `.background`: the controller's session and stream | `foregroundOnly` until the session confirms, then `backgroundActive` |
-| `whenInUse` | yes | `.foreground`: the caller's `ForegroundLocationCollector` | `foregroundOnly` |
-| `none` | any | `.none` | `stopped` |
-| any | no | `.none` | `stopped` |
+| Access | Active worksite | Producer | What runs | `TrackingStatus` |
+| --- | --- | --- | --- | --- |
+| `always` | yes | `.background` | significant-change monitoring, plus the foreground collector while a scene is active | `backgroundActive` when `start()` returns true, `foregroundOnly` on a device that cannot monitor |
+| `whenInUse` | yes | `.foreground` | the foreground collector while a scene is active | `foregroundOnly` |
+| `none` | any | `.none` | nothing | `stopped` |
+| any | no | `.none` | nothing | `stopped` |
 
 The last row diverges from Android, which picks its producer by access level alone and reports
 foreground-only under When In Use with no worksite. With no worksite there is nothing to measure
-against, so iOS runs no stream and saves the battery (parity T1, T5).
+against, so iOS runs nothing and saves the battery (parity T1, T5). Under Always it also means a
+move of 500 m never relaunches the app for a user who has no worksite.
 
-`sync` returns `.foreground` for the caller to act on. The coordinator ignores it, as the Android
-coordinator does. `LocationViewModel` asks `LocationProducer.select` itself, through
-`LocationUiState.producer`. It starts its collector when the producer becomes `.foreground`, stops
-it for `.background` and `.none` and in `deinit`, and re-checks when the scene becomes active, so
-an ended stream reopens. Fixes and proximity changes alone do not restart it.
+`LocationViewModel` owns the foreground collector and asks
+`LocationProducer.shouldRunForegroundCollector(sceneIsActive:)`, with the producer from
+`LocationUiState.producer`. The rule is true for `.foreground` and `.background` while the scene is
+active, and false otherwise. Under Always the collector runs beside significant-change monitoring
+because significant-change fixes arrive only every 500 m or so, and the on-screen distance and
+proximity need precise fixes. Significant-change costs almost nothing, so this is not a second
+expensive stream (N2). `RootView` reports scene-phase changes with `onSceneBecameActive()` and
+`onSceneBecameInactive()`, wherever the user is in the navigation stack, so the collector stops when
+the app leaves the foreground. It also stops in `deinit`. Becoming active again reopens a stream
+that ended on its own. Fixes and proximity changes alone do not restart it.
+
+`sync` returns the producer for the caller to act on. The coordinator and `TrackingLaunchTask`
+ignore it.
 
 The UI does not read `TrackingStatus`. `LocationUiState.trackingDisplay` is derived from the
 producer: `.none` reads as off, `.foreground` as tracking while the app is open, and `.background`
-as on. An Always user whose session never confirms `backgroundActive` (M4) still sees tracking as
-on, which is correct because region monitoring runs either way.
-
-Only the session can produce `backgroundActive`. `BackgroundLocationSession.onActiveChange(true)`
-is the only path to it, and a callback that arrives after the producer left `.background` is
-ignored. `CoreLocationBackgroundSession` confirms differently by OS version:
-
-| OS | Confirmation |
-| --- | --- |
-| iOS 18 and later | each value of `CLBackgroundActivitySession.diagnostics`. A diagnostic with none of `authorizationDenied`, `authorizationDeniedGlobally`, `authorizationRestricted`, or `insufficientlyInUse` confirms, and one with any of them reports inactive |
-| iOS 17 | no signal exists. `start()` reports `UIApplication.shared.applicationState != .background` at creation, so `.inactive` (a system alert, the return from Settings) counts as a foreground origin |
-
-The indicator in the status bar while tracking in the background comes from the
-`CLBackgroundActivitySession`. There is no `CLLocationManager` in tracking, so
-`showsBackgroundLocationIndicator` plays no part (parity T4).
+as on. A fix that `CoreLocationSignificantMonitor` delivers after the producer has left
+`.background` is dropped by the controller.
 
 ---
 
 ## Cadence and what it costs
 
-`CLLocationUpdate.liveUpdates` takes a `LiveConfiguration` and nothing else. It has no accuracy or
-interval setting. The interval in `LocationRequestConfig` is applied by `MinimumIntervalFilter`,
-which drops a fix that arrives sooner than the interval after the last accepted one. It reduces
-downstream work and saves no radio or GPS power, because Core Location keeps producing fixes at
-its own rate.
+Two kinds of location work exist. Significant-change monitoring has no cadence to set: the system
+wakes the app when the device has moved a significant distance, about 500 m or more, usually on a
+cell tower change. It needs no `CLBackgroundActivitySession` and no background mode.
 
-| Use | `LocationPriority` | `LiveConfiguration` | Filter interval |
+The foreground collector uses `CLLocationUpdate.liveUpdates`, which takes a `LiveConfiguration` and
+nothing else. It has no accuracy or interval setting. The interval in `LocationRequestConfig` is
+applied by `MinimumIntervalFilter`, which drops a fix that arrives sooner than the interval after
+the last accepted one. It reduces downstream work and saves no radio or GPS power, because Core
+Location keeps producing fixes at its own rate.
+
+| Foreground proximity | `LocationPriority` | `LiveConfiguration` | Filter interval |
 | --- | --- | --- | --- |
-| foreground, `unknown` | `highAccuracy` | `.otherNavigation` | 5 s |
-| foreground, `inside` | `balanced` | `.default` | 30 s |
-| foreground, `outside` | `lowPower` | `.default` | 60 s |
-| background (`LocationRequestConfig.background`) | `lowPower` | `.default` | 120 s |
+| `unknown` | `highAccuracy` | `.otherNavigation` | 5 s |
+| `inside` | `balanced` | `.default` | 30 s |
+| `outside` | `lowPower` | `.default` | 60 s |
 
 Only the step from `unknown` to a known state changes what the radio does. `inside` and `outside`
-differ only by filter interval, and the background stream is a continuous `.default` stream. The
-Android design meant this row as a low-power stream. Moving it to significant-change monitoring is
-follow-up M9.
+differ only by filter interval. The collector runs only while a scene is active, so this cost is
+paid only while the user is looking at the app.
 
 `DefaultForegroundLocationCollector` reopens its stream only when the live configuration changes.
 A change that only alters the interval swaps its filter in place, so it never holds two streams.
-It asks the tracker for an interval of 0 and filters itself. `LocationTrackingController` passes
-`.background` to the tracker, which filters at 120 s.
+It asks the tracker for an interval of 0 and filters itself.
+
+---
+
+## Re-arming monitoring at launch
+
+`TrackingLaunchTask` is a launch task, beside `AttendanceAutoClockController` and
+`GeofenceEventRelay`. iOS relaunches a terminated app for a significant-change fix, but delivers the
+fix only if the app starts monitoring again during that launch. The coordinator waits for the
+foreground gate, which a relaunch with no scene never releases, so this task syncs the controller
+on its own.
+
+| Step | What it does |
+| --- | --- |
+| `prepare()` | calls `sync` once, synchronously, from `currentPermission` and `currentActiveWorkLocation`, before any task's `run()` |
+| `run()` | subscribes to `CombineLatest(permission, activeWorkLocation)` and re-applies the rule on every change, until the task is cancelled |
+
+The rule is `hasActiveWorksite = activeWorkLocation != nil || workLocationRepository.isDegraded`.
+Before the first unlock after boot the worksite store is unreadable, so an empty list proves
+nothing, and the task assumes a worksite exists. When `ProtectedDataReseeder` re-seeds the store
+after the first unlock, `activeWorkLocation` publishes the real value, and the subscription stops
+monitoring if there is no worksite.
+
+The task never touches the region or proximity, and never requests authorization. The coordinator
+does the region work behind the gate, because a reconcile before the first unlock would see no
+worksite, clear the region, and reset proximity. The coordinator calls `sync` without the degraded
+rule, which is safe because a scene becomes active only after the device is unlocked. `sync` acts
+only on transitions, so the two callers do not fight. The rule is in
+[overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on).
 
 ---
 
 ## Reconciling permission and worksite
 
-`LocationFeatureCoordinator.run()` starts three things and keeps them until its task is
-cancelled. A second call returns at once.
+`LocationFeatureCoordinator.run()` starts two things and keeps them until its task is cancelled. A
+second call returns at once.
 
 1. **The reconcile loop.** `permission` and `activeWorkLocation` are combined into an input that
    compares equal when the `accessLevel` and the `geofenceTarget()` match, so a rename or a change
@@ -165,20 +195,14 @@ cancelled. A second call returns at once.
    `ProximityUpdater.onLocation(_:target:)`. With no active worksite it calls `reset()`, which
    emits `departed` if the user was inside. The pipeline is synchronous, so a commit never
    suspends.
-3. **The activation subscription.** Every `AppActivationSignal.didBecomeActive` recomputes
-   `LocationProducer.select` from the current permission and active worksite, and calls
-   `LocationTrackingController.revalidate()` only when the result is `.background`. A permission or
-   worksite change can land before the reconcile that acts on it, so the producer from the last
-   `sync` can be stale.
 
-`revalidate()` exists because an Always grant often lands while a system alert is up and the app
-is `.inactive`. A session created then can stay inactive for good, and only a new one can qualify.
-When the producer is `.background` and the session is unconfirmed, `revalidate()` stops it and
-starts a new one. It also reopens a background stream that ended on its own. It does nothing for
-the other producers.
+`WorkLocation.geofenceTarget()` returns `nil` when the geometry cannot project, which cannot happen
+for a worksite built through its validating `init`. The failure is logged with `privacy: .private`,
+and both pipelines, the reconcile, and `LocationUiState.distanceMeters` skip that worksite rather
+than crash.
 
-The coordinator is a `foregroundTasks` entry because `sync` and `revalidate()` create a
-`CLBackgroundActivitySession` ([overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on)).
+The coordinator is a `foregroundTasks` entry because of its region reconcile
+([overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on)).
 
 ---
 
@@ -186,7 +210,9 @@ The coordinator is a `foregroundTasks` entry because `sync` and `revalidate()` c
 
 `RegionMonitor` keeps one `CLMonitor`, named `RegionMonitor.monitorName` (`"work_location_region"`).
 It opens the monitor lazily on the first `register`, `clear`, or `events()` call and shares that
-instance, because a second open under the same name would invalidate the first.
+instance, because a second open under the same name would invalidate the first. Region events are
+the source of arrival and departure. Significant-change fixes only keep proximity fresh while the
+app is alive.
 
 `register(_:proximity:)` is idempotent:
 
@@ -209,27 +235,25 @@ otherwise. That covers a switch to a different target and a first registration w
 state belongs to a worksite that is no longer active. `DefaultAppContainer` wires both closures,
 and the coordinator's initializer has no default for either.
 
-`GeofenceEventRelay` is the launch task. Its `run()` iterates `events()`, which maps `.satisfied`
+`GeofenceEventRelay` is a launch task. Its `run()` iterates `events()`, which maps `.satisfied`
 to `entered` and `.unsatisfied` to `exited`, logs `.unmonitored`, and ignores `.unknown`. It
 commits each transition with `ProximityRepository.onGeofenceTransition(targetId:state:)`. It runs
 at launch so that a region event that relaunches the app with no scene still reaches proximity
-(A6, N3). `AttendanceAutoClockController`, the other launch task, subscribes to
+(A6, N3). `AttendanceAutoClockController`, another launch task, subscribes to
 `ProximityRepository.events` in `prepare()` before the relay's `run()` starts, so the resulting
 event is recorded. If the monitor's stream ends on its own, the relay logs a warning and no
-region event arrives until the next launch. The rule and its reason are in
-[overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on), and
-the registration design is in
+region event arrives until the next launch. The registration design is in
 [ADR 0003](../architecture/decisions/0003-clmonitor-region-monitoring.md#amendment-2026-12-03-idempotent-registration-and-the-event-relay).
 
 ---
 
 ## Recovering after a locked launch
 
-A region event can relaunch the app before the first unlock after boot, when the protected files
-cannot be read. `DefaultWorkLocationRepository`, `DefaultClockNotificationSettingsStore`,
-`DefaultAttendanceRepository`, `DefaultLocationPermissionRepository`,
-`DefaultPrivacySettingsStore`, and `ProximityRepository` then seed empty or default state and
-refuse to write over the real data
+A region event or a significant-change fix can relaunch the app before the first unlock after boot,
+when the protected files cannot be read. `DefaultWorkLocationRepository`,
+`DefaultClockNotificationSettingsStore`, `DefaultAttendanceRepository`,
+`DefaultLocationPermissionRepository`, `DefaultPrivacySettingsStore`, and `ProximityRepository` then
+seed empty or default state and refuse to write over the real data
 ([storage-and-proximity.md](storage-and-proximity.md#adding-a-persisted-repository)). None of them
 subscribes to anything. `ProtectedDataReseeder`, built in `makeAppStartup()`, holds the one
 subscription to `ProtectedDataSignal`. When it fires, the reseeder calls each store's `reseed()`
@@ -241,7 +265,8 @@ emits the `departed` that was missed, and `AttendanceAutoClockController` clocks
 then the worksite and the clock preference are back, so the controller resolves the worksite and
 uses the stored preference
 ([overview.md section 8](../architecture/overview.md#8-constraints-the-architecture-depends-on)).
-The merge rule for each key is in
+The worksite re-seed also republishes `activeWorkLocation`, which `TrackingLaunchTask` uses to stop
+monitoring when there is no worksite. The merge rule for each key is in
 [ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-03-re-seeding-when-protected-data-becomes-available),
 and the settings keys and the order are in its
 [2026-12-04 amendment](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-04-one-reseeder-in-a-fixed-order-and-settings-over-degradedsetting).
@@ -257,40 +282,42 @@ wait with `settle` and `quiesce`, never with a sleep.
 | Test | Covers |
 | --- | --- |
 | `Location/Tracking/LocationSampleTests.swift` | accuracy normalization, building from a `CLLocation` |
-| `Location/Tracking/LocationRequestConfigTests.swift` | interval validation, the priority mapping, `MinimumIntervalFilter`, background versus foreground cost |
+| `Location/Tracking/LocationRequestConfigTests.swift` | interval validation, the priority mapping, `MinimumIntervalFilter` |
 | `Location/Tracking/LocationPowerPolicyTests.swift` | the cadence for each proximity state |
-| `Location/Tracking/LocationProducerTests.swift` | every access and worksite combination |
+| `Location/Tracking/LocationProducerTests.swift` | every access and worksite combination, and `shouldRunForegroundCollector(sceneIsActive:)` for every producer |
 | `Location/Tracking/LocationStateRepositoryTests.swift` | replay and status dedupe |
-| `Location/Tracking/LocationTrackingControllerTests.swift` | the session confirming `backgroundActive`, one stream, downgrade, stale confirmations, `stop()`, `revalidate()`, reopening an ended stream by the next `sync` or `revalidate()`, no leak |
+| `Location/Tracking/LocationTrackingControllerTests.swift` | monitoring and `backgroundActive` under Always with a worksite, `foregroundOnly` on a device that cannot monitor, published fixes, acting only on transitions, no monitoring without Always and a worksite, downgrade and worksite removal, a late fix ignored, `stop()`, restart, no leak |
 | `Location/Tracking/ForegroundLocationCollectorTests.swift` | one stream per accuracy tier, filter swaps, reopening, `stop()`, no leak |
-| `UI/LocationViewModelTests.swift` | starting the collector only for the `.foreground` producer, stopping it on upgrade, loss of access, and release, reopening on activation, and the tracking display ignoring `TrackingStatus` |
+| `Location/WorkLocationTests.swift` | validation, decoding, and `geofenceTarget()` returning `nil` instead of crashing |
+| `UI/LocationViewModelTests.swift` | the collector for `.foreground`, alongside significant-change under Always while the scene is active, stopping and restarting with the scene, no start while inactive, loss of access, release, and the tracking display ignoring `TrackingStatus` |
 | `Geofence/RegionRegistrationPlanTests.swift` | the idempotence rule, the geometry tolerance, replacing an `.unmonitored` record |
 | `Geofence/GeofenceEventRelayTests.swift` | transitions reaching proximity, target switches, cancellation |
-| `Coordination/LocationFeatureCoordinatorTests.swift` | the reconcile for each input, cancellation of a reconcile in flight, registration failure, the proximity pipeline, seeding by `currentProximityTargetId` (including the first registration of a run and no recorded target), activation revalidating the session, and an activation after a permission drop doing no work |
-| `Coordination/AppGraphStartupPlacementTests.swift` | the relay running at launch with no foreground, the coordinator waiting for the gate, an exit delivered at the relay's first opportunity being clocked out (the launch order), and a departure recovered by the re-seed after unlock being clocked out with the stored preference (the re-seed order), through the real `DefaultAppContainer` |
+| `Coordination/LocationFeatureCoordinatorTests.swift` | the reconcile for each input, cancellation of a reconcile in flight, registration failure, the proximity pipeline, seeding by `currentProximityTargetId` (including the first registration of a run and no recorded target) |
+| `Coordination/AppGraphStartupPlacementTests.swift` | through the real `DefaultAppContainer`: the relay and `TrackingLaunchTask` running at launch with no foreground, the coordinator waiting for the gate, monitoring started with the gate never released, no monitoring for Always with no worksite or without Always, a degraded store starting monitoring and then stopping or keeping it after the re-seed, the launch order, and the re-seed order |
 
 Paths are relative to `EmployeeAttendance/EmployeeAttendanceTests/`. The re-seed tests live in each
 repository's own test file ([storage-and-proximity.md](storage-and-proximity.md#tests)).
 
-`RegionMonitor`, `CoreLocationTracker`, `CoreLocationBackgroundSession`,
-`UIApplicationActivationSignal`, and `UIApplicationProtectedDataSignal` have no unit tests. They
-are the platform edges that the fakes replace.
+`RegionMonitor`, `CoreLocationTracker`, `CoreLocationSignificantMonitor`, and
+`UIApplicationProtectedDataSignal` have no unit tests. They are the platform edges that the fakes
+replace.
 
 ---
 
 ## What the simulator cannot verify
 
 A green `scripts/validate.sh` does not cover these. Check them on a device before calling a
-change to them validated.
+change to them validated. The pre-submission list is in
+[app-store-readiness.md](../playbooks/app-store-readiness.md#device-checks-before-submission).
 
 | Behavior | Why automation misses it |
 | --- | --- |
 | Real `CLMonitor` events, including the initial event that corrects the `assuming:` seed (G6) | unit and UI tests use fake registrars, and simulator region events lag by tens of seconds |
 | Background relaunch for a region event, and the relay receiving it with no scene (A6, N3) | no test terminates and relaunches the app |
-| The status bar indicator from `CLBackgroundActivitySession` (T4) | no test inspects the status bar, and UI tests never create a session |
-| `CLLocationUpdate.liveUpdates` delivery, cadence, and battery cost (T2, T3) | every test uses `FakeLocationTracker` or `UITestLocationTracker` |
-| iOS 18 session diagnostics confirming a healthy session, and the iOS 17 fallback (T5) | `CoreLocationBackgroundSession` has no unit test, and the iOS 17 path cannot be reached in the simulator |
-| The re-seed after a locked boot, and the departure it recovers being clocked out | the simulator has no locked-boot state. The order is unit-tested with `FakeProtectedDataSignal` |
+| Significant-change fixes, their spacing, and a relaunch for one with no scene (T3, A6) | every test uses `FakeSignificantLocationMonitor` or `UITestSignificantLocationMonitor`, and the simulator has no cell-tower changes |
+| A relaunch before the first unlock starting monitoring, and the re-seed stopping it when there is no worksite | the simulator has no locked-boot state. The rule is unit-tested with `FakeProtectedDataSignal` |
+| `CLLocationUpdate.liveUpdates` delivery, cadence, and battery cost (T2, N2) | every test uses `FakeLocationTracker` or `UITestLocationTracker` |
+| The re-seed after a locked boot, and the departure it recovers being clocked out | the order is unit-tested with `FakeProtectedDataSignal` |
 
 ---
 
@@ -298,12 +325,12 @@ change to them validated.
 
 | Id | Severity | Issue | Fix |
 | --- | --- | --- | --- |
-| M4 | Medium | Nobody has confirmed that a healthy `CLBackgroundActivitySession` emits a diagnostic on iOS 18. If it does not, `TrackingStatus` never reaches `backgroundActive`. The UI no longer depends on it, because the tracking display comes from `LocationProducer.select` | verify on an iOS 18 device. Still unverified |
-| M9 | Medium | The background producer (T3) is a continuous `liveUpdates(.default)` stream. The 120 s interval only filters | redesign it on significant-change monitoring |
-| Minor 3 | Minor | If M4 fails, every activation recreates the session | track an `awaitingFirstDiagnostic` flag. Blocked on M4 |
+| Launch-task test wait | Minor, **first follow-up for the next work item** | The two degraded-store tests in `Coordination/AppGraphStartupPlacementTests.swift`, `aDegradedStoreStartsMonitoringThenStopsWhenTheReseedFindsNoWorksite` and `aDegradedStoreKeepsMonitoringWhenTheReseedFindsAWorksite`, wait for `TrackingLaunchTask.run()` to create its subscription with `quiesce()`, a fixed 200 yields, not a condition. The "keeps monitoring" assertion would also pass with no subscription at all, because nothing stops the monitor | create the `CombineLatest` subscription in `prepare()`, as `AttendanceAutoClockController` does, let `run()` only hold and cancel it, drop the `quiesce()`, and strengthen the test with `monitor.stopCalls` |
 
-M8 (one `DegradedPersistence` helper) and Minors 1, 2, 4, 5, 6, and 7 are resolved. Since then the
-per-store subscriptions M8 consolidated have been replaced by `ProtectedDataReseeder`. The fixes
-are described in this guide, in [storage-and-proximity.md](storage-and-proximity.md), and in the
-amendments to [ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-04-one-reseeder-in-a-fixed-order-and-settings-over-degradedsetting)
+M4 (the iOS 18 session diagnostic), Minor 3 (`awaitingFirstDiagnostic`), and M9 (the continuous
+background stream) are resolved: the session they concerned no longer exists
+([ADR 0005](../architecture/decisions/0005-significant-change-background-producer.md),
+[legacy.md](../architecture/legacy.md)). M8 and Minors 1, 2, 4, 5, 6, and 7 were resolved earlier,
+in this guide, [storage-and-proximity.md](storage-and-proximity.md), and the amendments to
+[ADR 0002](../architecture/decisions/0002-protected-file-storage.md#amendment-2026-12-04-one-reseeder-in-a-fixed-order-and-settings-over-degradedsetting)
 and [ADR 0003](../architecture/decisions/0003-clmonitor-region-monitoring.md#amendment-2026-12-03-geometry-tolerance-and-unmonitored-records).

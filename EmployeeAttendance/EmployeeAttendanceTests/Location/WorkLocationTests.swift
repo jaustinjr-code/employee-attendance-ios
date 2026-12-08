@@ -12,11 +12,18 @@ struct WorkLocationTests {
 
     @Test func validLocationProjectsToMatchingTarget() throws {
         let location = try make()
-        let target = location.geofenceTarget()
+        let target = try #require(location.geofenceTarget())
         #expect(target.id == location.id)
         #expect(target.latitude == location.latitude)
         #expect(target.longitude == location.longitude)
         #expect(target.radiusMeters == location.radiusMeters)
+    }
+
+    @Test func aProjectionThatCannotBeBuiltIsNilInsteadOfCrashing() {
+        #expect(WorkLocation.target(id: "a", latitude: 999, longitude: 0, radiusMeters: 100) == nil)
+        #expect(WorkLocation.target(id: " ", latitude: 0, longitude: 0, radiusMeters: 100) == nil)
+        #expect(WorkLocation.target(id: "a", latitude: 0, longitude: 0, radiusMeters: -1) == nil)
+        #expect(WorkLocation.target(id: "a", latitude: 1, longitude: 2, radiusMeters: 100)?.id == "a")
     }
 
     @Test func blankIdRejected() {

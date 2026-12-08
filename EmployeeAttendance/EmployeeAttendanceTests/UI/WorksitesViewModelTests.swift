@@ -55,12 +55,35 @@ struct WorksitesViewModelTests {
         #expect(viewModel.uiState.pendingSwitch == nil)
     }
 
-    @Test func removeDropsTheWorksiteAndTheActiveFallsBack() throws {
+    @Test func removeOnlyAsksAndChangesNothing() throws {
+        let (viewModel, workLocations, _) = try makeViewModel()
+        viewModel.onRemove(id: "a")
+        #expect(viewModel.uiState.pendingRemoval == .init(id: "a", name: "Alpha"))
+        #expect(workLocations.currentWorkLocations.count == 2)
+    }
+
+    @Test func cancellingTheRemovalKeepsTheWorksite() throws {
+        let (viewModel, workLocations, _) = try makeViewModel()
+        viewModel.onRemove(id: "a")
+        viewModel.onDismissRemove()
+        #expect(viewModel.uiState.pendingRemoval == nil)
+        #expect(workLocations.currentWorkLocations.count == 2)
+    }
+
+    @Test func removingAnUnknownWorksiteAsksNothing() throws {
+        let (viewModel, _, _) = try makeViewModel()
+        viewModel.onRemove(id: "zzz")
+        #expect(viewModel.uiState.pendingRemoval == nil)
+    }
+
+    @Test func confirmingTheRemovalDropsTheWorksiteAndTheActiveFallsBack() throws {
         let (viewModel, _, _) = try makeViewModel()
         viewModel.onRemove(id: "a")
+        viewModel.onConfirmRemove(id: "a")
+        #expect(viewModel.uiState.pendingRemoval == nil)
         #expect(viewModel.uiState.worksites.map(\.id) == ["b"])
         #expect(viewModel.uiState.activeId == "b")
-        viewModel.onRemove(id: "b")
+        viewModel.onConfirmRemove(id: "b")
         #expect(viewModel.uiState.worksites.isEmpty)
         #expect(viewModel.uiState.activeId == nil)
     }
@@ -132,7 +155,7 @@ struct WorksitesViewModelTests {
     @Test func aPendingSwitchIsDroppedWhenItsTargetIsRemoved() throws {
         let (viewModel, _, _) = try makeViewModel(attendance: ["a": .init(lastClockIn: Self.noon)])
         viewModel.onSetActive(id: "b")
-        viewModel.onRemove(id: "b")
+        viewModel.onConfirmRemove(id: "b")
         #expect(viewModel.uiState.pendingSwitch == nil)
     }
 

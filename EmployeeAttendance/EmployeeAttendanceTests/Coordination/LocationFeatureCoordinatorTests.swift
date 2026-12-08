@@ -12,12 +12,10 @@ struct LocationFeatureCoordinatorTests {
     @MainActor private final class Harness {
         let permission: FakeLocationPermissionRepository
         let workLocations = DefaultWorkLocationRepository(store: InMemorySecureStore())
-        let session = FakeBackgroundLocationSession()
-        let tracker = FakeLocationTracker()
+        let monitor = FakeSignificantLocationMonitor()
         let state = FakeLocationStateRepository()
         let registrar = FakeGeofenceRegistrar()
         let proximity = FakeProximityUpdater()
-        let activation = FakeAppActivationSignal()
         let coordinator: LocationFeatureCoordinator
         private var task: Task<Void, Never>?
 
@@ -34,7 +32,7 @@ struct LocationFeatureCoordinatorTests {
             let knownTargetId = knownTargetId ?? active?.id
             self.permission = FakeLocationPermissionRepository(permission: permission)
             if let active { workLocations.registerWorkLocation(active) }
-            let controller = LocationTrackingController(session: session, tracker: tracker, locationState: state)
+            let controller = LocationTrackingController(monitor: monitor, locationState: state)
             coordinator = LocationFeatureCoordinator(
                 permissionRepository: self.permission,
                 workLocationRepository: workLocations,
@@ -42,7 +40,6 @@ struct LocationFeatureCoordinatorTests {
                 registrar: registrar,
                 locationState: state,
                 proximityUpdater: proximity,
-                activation: activation,
                 currentProximity: { known },
                 currentProximityTargetId: { knownTargetId }
             )
@@ -67,8 +64,8 @@ struct LocationFeatureCoordinatorTests {
         h.start()
 
         #expect(await settle { h.registrar.registered?.id == "office" })
-        #expect(h.session.isRunning)
-        #expect(h.state.currentTrackingStatus == .foregroundOnly) // Not confirmed by the OS yet.
+        #expect(h.monitor.isRunning)
+        #expect(h.state.currentTrackingStatus == .backgroundActive)
         await h.stop()
     }
 
@@ -78,8 +75,7 @@ struct LocationFeatureCoordinatorTests {
 
         #expect(await settle { h.registrar.calls == [.clear] })
         #expect(h.registrar.registered == nil)
-        #expect(h.session.startCount == 0)
-        #expect(h.tracker.requestedConfigs.isEmpty)
+        #expect(h.monitor.startCalls == 0)
         #expect(h.state.currentTrackingStatus == .foregroundOnly)
         await h.stop()
     }
@@ -89,7 +85,7 @@ struct LocationFeatureCoordinatorTests {
         h.start()
 
         #expect(await settle { h.registrar.calls == [.clear] })
-        #expect(h.session.startCount == 0)
+        #expect(h.monitor.startCalls == 0)
         #expect(h.proximity.resetCount >= 1)
         #expect(h.state.currentTrackingStatus == .stopped)
         await h.stop()
@@ -103,7 +99,7 @@ struct LocationFeatureCoordinatorTests {
         h.permission.setPermission(always)
 
         #expect(await settle { h.registrar.registered?.id == "office" })
-        #expect(h.session.isRunning)
+        #expect(h.monitor.isRunning)
         await h.stop()
     }
 
@@ -123,11 +119,11 @@ struct LocationFeatureCoordinatorTests {
     @Test func downgradingFromAlwaysClearsTheRegionAndStopsTheSession() async throws {
         let h = Harness(permission: always, active: try site("office"))
         h.start()
-        #expect(await settle { h.registrar.registered != nil && h.session.isRunning })
+        #expect(await settle { h.registrar.registered != nil && h.monitor.isRunning })
 
         h.permission.setPermission(whenInUse)
 
-        #expect(await settle { h.registrar.registered == nil && !h.session.isRunning })
+        #expect(await settle { h.registrar.registered == nil && !h.monitor.isRunning })
         #expect(h.registrar.calls.last == .clear)
         await h.stop()
     }
@@ -140,7 +136,7 @@ struct LocationFeatureCoordinatorTests {
 
         h.workLocations.removeWorkLocation(id: "office")
 
-        #expect(await settle { h.registrar.registered == nil && !h.session.isRunning })
+        #expect(await settle { h.registrar.registered == nil && !h.monitor.isRunning })
         #expect(h.proximity.resetCount > resetsBefore)
         await h.stop()
     }
@@ -182,7 +178,7 @@ struct LocationFeatureCoordinatorTests {
         h.start()
 
         #expect(await settle { h.registrar.registerStartedCount == 1 })
-        #expect(await settle { h.session.isRunning })
+        #expect(await settle { h.monitor.isRunning })
         #expect(h.registrar.registered == nil)
 
         // Still alive: foreground proximity keeps flowing, and a later reconcile still runs.
@@ -287,11 +283,10 @@ struct LocationFeatureCoordinatorTests {
         let noTarget = LocationFeatureCoordinator(
             permissionRepository: h.permission,
             workLocationRepository: h.workLocations,
-            trackingController: LocationTrackingController(session: h.session, tracker: h.tracker, locationState: h.state),
+            trackingController: LocationTrackingController(monitor: h.monitor, locationState: h.state),
             registrar: h.registrar,
             locationState: h.state,
             proximityUpdater: h.proximity,
-            activation: h.activation,
             currentProximity: { .outside },
             currentProximityTargetId: { nil } // No target recorded.
         )
@@ -301,45 +296,5 @@ struct LocationFeatureCoordinatorTests {
         #expect(h.registrar.registeredProximity == [.unknown]) // No target id to match.
         task.cancel()
         await task.value
-    }
-
-    @Test func anActivationAfterAPermissionDropButBeforeTheReconcileDoesNoWork() async throws {
-        let h = Harness(permission: always, active: try site("office"))
-        h.start()
-        #expect(await settle { h.session.isRunning })
-        #expect(h.session.startCount == 1)
-
-        h.permission.setPermission(whenInUse) // The reconcile for this has not run yet.
-        h.activation.activate()
-
-        #expect(h.session.startCount == 1) // A stale producer must not replace the session (Minor 4).
-        #expect(await settle { !h.session.isRunning })
-        await h.stop()
-    }
-
-    @Test func eachActivationRevalidatesAnUnconfirmedSession() async throws {
-        let h = Harness(permission: always, active: try site("office"))
-        h.start()
-        #expect(await settle { h.session.isRunning })
-        #expect(h.session.startCount == 1)
-
-        h.activation.activate()
-        #expect(h.session.startCount == 2) // Replaced, because the OS never confirmed it.
-
-        h.session.confirm()
-        h.activation.activate()
-        #expect(h.session.startCount == 2) // Confirmed sessions are left alone.
-        await h.stop()
-    }
-
-    @Test func activationDoesNothingAfterTheCoordinatorStops() async throws {
-        let h = Harness(permission: always, active: try site("office"))
-        h.start()
-        #expect(await settle { h.session.isRunning })
-        await h.stop()
-
-        h.activation.activate()
-
-        #expect(h.session.startCount == 1)
     }
 }

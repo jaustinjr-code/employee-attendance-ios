@@ -15,7 +15,7 @@ nonisolated enum LocationPriority: Sendable, Equatable, CaseIterable {
     case balanced
     /// Same live configuration as `balanced`; differs only by a longer client-side filter interval,
     /// which saves downstream work, not radio power. Core Location exposes no cheaper live
-    /// configuration (a significant-change redesign is a carried-forward item).
+    /// configuration. The cheap background producer is `SignificantLocationMonitor`, not a live stream.
     case lowPower
 
     var liveConfiguration: CLLocationUpdate.LiveConfiguration {
@@ -56,10 +56,6 @@ nonisolated struct LocationRequestConfig: Sendable, Equatable {
     }
 
     var liveConfiguration: CLLocationUpdate.LiveConfiguration { priority.liveConfiguration }
-
-    /// Periodic and low power, for the display-only background stream (parity T3). Precise arrival and
-    /// departure come from region monitoring, so this only keeps a roughly current location.
-    static let background = LocationRequestConfig(validated: .lowPower, 120)
 
     /// Used by `LocationPowerPolicy` for the three proximity cadences.
     static func preset(_ priority: LocationPriority, intervalSeconds: TimeInterval) -> LocationRequestConfig {

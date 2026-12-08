@@ -16,7 +16,7 @@ struct ClockCardView: View {
                 .accessibilityHidden(true) // The clock element carries its own "Current time" label.
             LiveClockView()
             if let status = uiState.status {
-                Text(statusText(for: status))
+                Text(status.message)
                     .font(Theme.Typography.status)
                     .foregroundStyle(Theme.Palette.primaryText)
                     .multilineTextAlignment(.center)
@@ -41,17 +41,6 @@ struct ClockCardView: View {
         uiState.isClockedIn
             ? LocalizedStringResource("attendance.clockButton.clockOut")
             : LocalizedStringResource("attendance.clockButton.clockIn")
-    }
-
-    private func statusText(for status: AttendanceUiState.Status) -> LocalizedStringResource {
-        switch status {
-        case .clockedIn(let date):
-            let time = date.formatted(date: .omitted, time: .shortened)
-            return LocalizedStringResource("attendance.status.clockedIn \(time)")
-        case .clockedOut(let date):
-            let time = date.formatted(date: .omitted, time: .shortened)
-            return LocalizedStringResource("attendance.status.clockedOut \(time)")
-        }
     }
 }
 

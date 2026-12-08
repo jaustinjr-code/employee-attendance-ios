@@ -77,3 +77,24 @@ amendment's consequences (Minor 2 and Minor 5).
   same id and geometry whose state is `.unmonitored` counts as changed, so it is removed and
   re-added. `.unmonitored` exists from iOS 17.2, so on 17.0 and 17.1 no record is treated as
   unmonitored.
+
+## Amendment (2026-12-05): background tracking no longer uses `CLBackgroundActivitySession`
+
+The decision (`CLMonitor` behind `GeofenceRegistrar`, iOS 17 minimum) is unchanged. The last sentence
+of the decision, "background tracking uses `CLBackgroundActivitySession`", is superseded by
+[ADR 0005](0005-significant-change-background-producer.md): the background producer is
+significant-change monitoring through `CLLocationManager`, and the app declares no
+`UIBackgroundModes`. Live tracking still uses `CLLocationUpdate.liveUpdates`, now only in the
+foreground collector and the registration form's capture stream.
+
+Consequences for region monitoring:
+
+- `CLMonitor` region events remain the only source of arrival and departure. Without
+  `UIBackgroundModes` = `location` the system still relaunches a terminated app for a region event,
+  and `GeofenceEventRelay` still receives it at launch.
+- `LocationFeatureCoordinator` stays a foreground task. The region reconcile is now the only reason
+  it waits for the foreground gate: a reconcile before the first unlock would see no worksite and
+  clear the region. Significant-change monitoring is re-armed at launch by `TrackingLaunchTask`, which never
+  touches the region (overview section 8).
+- The iOS 17 minimum rests on `CLMonitor`, `CLLocationUpdate`, and Observation.
+  `CLBackgroundActivitySession` is no longer a reason for it.

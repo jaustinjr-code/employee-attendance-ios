@@ -38,25 +38,43 @@ final class UITestLocationTracker: LocationTracker {
     }
 }
 
-/// A `BackgroundLocationSession` for UI tests: no `CLBackgroundActivitySession` is created, so the
-/// system indicator never appears and the status never reaches `backgroundActive`.
-final class UITestBackgroundLocationSession: BackgroundLocationSession {
-    var onActiveChange: (@MainActor (Bool) -> Void)?
-    func start() {}
-    func stop() {}
+/// A `SignificantLocationMonitor` for UI tests: no `CLLocationManager` service starts. By default it never
+/// delivers a fix. With `-uiTestingLocation <lat>,<lon>` it delivers that one fixed fix right after
+/// `start()`, so the Always producer is deterministic too.
+final class UITestSignificantLocationMonitor: SignificantLocationMonitor {
+    var onLocation: (@MainActor (LocationSample) -> Void)?
+    private let fix: UITestFix?
+    private var isRunning = false
+
+    init(fix: UITestFix? = nil) {
+        self.fix = fix
+    }
+
+    func start() -> Bool {
+        guard !isRunning else { return true }
+        isRunning = true
+        if let fix {
+            let sample = LocationSample(
+                latitude: fix.latitude, longitude: fix.longitude, horizontalAccuracyMeters: 12, timestamp: Date()
+            )
+            // Delivered after `start()` returns, as the real service does, never from inside it.
+            Task { [weak self] in
+                guard let self, isRunning else { return }
+                onLocation?(sample)
+            }
+        }
+        return true
+    }
+
+    func stop() {
+        isRunning = false
+    }
 }
 
 /// A `ProtectedDataSignal` for UI tests that never fires: the in-memory store is always readable, so
 /// no repository is ever degraded.
 final class UITestProtectedDataSignal: ProtectedDataSignal {
     var protectedDataAvailable: AnyPublisher<Void, Never> {
-        Empty(completeImmediately: false).eraseToAnyPublisher()
-    }
-}
-
-/// An `AppActivationSignal` for UI tests that never fires, so no session revalidation runs.
-final class UITestActivationSignal: AppActivationSignal {
-    var didBecomeActive: AnyPublisher<Void, Never> {
         Empty(completeImmediately: false).eraseToAnyPublisher()
     }
 }

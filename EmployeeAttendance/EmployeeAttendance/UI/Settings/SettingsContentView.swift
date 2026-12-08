@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The settings screen, stateless: the clock notification preference (S1), the reverse-geocode toggle
-/// (S2), and "Delete all data" behind a destructive confirmation (S3).
+/// (S2), "Delete all data" behind a destructive confirmation (S3), and a Legal section: one row per
+/// shipped document (privacy policy, support) and Contact Support, which opens the mail app.
 struct SettingsContentView: View {
     let uiState: SettingsUiState
     let onPreferenceSelected: (ClockNotificationPreference) -> Void
@@ -9,6 +10,7 @@ struct SettingsContentView: View {
     let onDeleteTapped: () -> Void
     let onDeleteConfirmed: () -> Void
     let onDeleteCancelled: () -> Void
+    let onOpenLegalDocument: (String) -> Void
 
     var body: some View {
         ScrollView {
@@ -16,6 +18,7 @@ struct SettingsContentView: View {
                 behaviorSection
                 privacySection
                 dataSection
+                legalSection
             }
             .padding(Theme.Spacing.large)
         }
@@ -82,7 +85,7 @@ struct SettingsContentView: View {
         } label: {
             HStack(alignment: .top, spacing: Theme.Spacing.medium) {
                 // A filled dot versus an empty ring, so selection is never color alone.
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                Image(systemName: selected ? "circle.inset.filled" : "circle")
                     .foregroundStyle(Theme.Palette.accentText)
                     .accessibilityHidden(true) // Decorative: the selected trait carries the state.
                 VStack(alignment: .leading, spacing: Theme.Spacing.tiny) {
@@ -124,6 +127,62 @@ struct SettingsContentView: View {
             .frame(minHeight: Theme.Size.minTapTarget)
             .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
             .accessibilityIdentifier(AccessibilityID.Settings.reverseGeocodeToggle)
+        }
+    }
+
+    /// One row per shipped document, then Contact Support (which opens the user's mail app).
+    private var legalSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+            header("settings.legal.title")
+            VStack(spacing: 0) {
+                ForEach(LegalDocument.all) { document in
+                    Button { onOpenLegalDocument(document.id) } label: {
+                        HStack(spacing: Theme.Spacing.medium) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.tiny) {
+                                Text(document.title)
+                                    .font(Theme.Typography.body)
+                                    .foregroundStyle(Theme.Palette.primaryText)
+                                Text(document.summary)
+                                    .font(Theme.Typography.caption)
+                                    .foregroundStyle(Theme.Palette.secondaryText)
+                            }
+                            .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(Theme.Palette.secondaryText)
+                                .accessibilityHidden(true) // Decorative: the button trait says it opens something.
+                        }
+                        .padding(Theme.Spacing.medium)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Size.minTapTarget, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(AccessibilityID.Settings.legalPrefix + document.id)
+                }
+                if let mailto = SupportContact.mailtoURL {
+                    Link(destination: mailto) {
+                        Label {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.tiny) {
+                                Text(LocalizedStringResource("settings.support.contact"))
+                                    .font(Theme.Typography.body)
+                                    .foregroundStyle(Theme.Palette.accentText)
+                                Text(SupportContact.email)
+                                    .font(Theme.Typography.caption)
+                                    .foregroundStyle(Theme.Palette.secondaryText)
+                            }
+                        } icon: {
+                            Image(systemName: "envelope")
+                                .foregroundStyle(Theme.Palette.accentText)
+                                .accessibilityHidden(true) // Decorative: the title carries the meaning.
+                        }
+                        .padding(Theme.Spacing.medium)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Size.minTapTarget, alignment: .leading)
+                    }
+                    .accessibilityIdentifier(AccessibilityID.Settings.contactSupport)
+                }
+            }
+            .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
         }
     }
 
@@ -189,7 +248,7 @@ private func settingsPreview(_ state: SettingsUiState) -> some View {
     NavigationStack {
         SettingsContentView(
             uiState: state, onPreferenceSelected: { _ in }, onReverseGeocodeChanged: { _ in },
-            onDeleteTapped: {}, onDeleteConfirmed: {}, onDeleteCancelled: {}
+            onDeleteTapped: {}, onDeleteConfirmed: {}, onDeleteCancelled: {}, onOpenLegalDocument: { _ in }
         )
     }
 }

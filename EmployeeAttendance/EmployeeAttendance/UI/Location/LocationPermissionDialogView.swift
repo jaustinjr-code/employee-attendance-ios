@@ -3,8 +3,9 @@ import SwiftUI
 /// The body of a rationale dialog: icon, title, plain-language explanation, and the two choices.
 /// Stateless: it renders `content` and reports taps through closures.
 ///
-/// It is a sheet body rather than a system alert so every control carries an accessibility
-/// identifier (an alert's buttons cannot) and so long copy scrolls at accessibility text sizes.
+/// It is a sheet body rather than a system alert so long copy scrolls at accessibility text sizes, which
+/// an alert's fixed message area does not, and so the layout (icon, heading, two full-width buttons) is
+/// ours to control.
 struct LocationPermissionDialogView: View {
     let content: LocationPermissionDialogContent
     let onConfirm: () -> Void
@@ -51,7 +52,7 @@ struct LocationPermissionDialogView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(Theme.Palette.accent)
-                .foregroundStyle(Theme.Palette.accentText) // The raw accent fails 4.5:1 as text in dark mode.
+                .foregroundStyle(Theme.Palette.accentText) 
                 .accessibilityIdentifier(AccessibilityID.Location.permissionDismiss)
             }
         }
@@ -59,6 +60,8 @@ struct LocationPermissionDialogView: View {
         .background(Theme.Palette.background)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Location.permissionDialog)
+        // The VoiceOver "escape" gesture (two-finger Z) is the same as "Maybe Later".
+        .accessibilityAction(.escape, onDismiss)
     }
 }
 

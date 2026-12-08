@@ -16,6 +16,8 @@ struct AttendanceAutoClockControllerTests {
         let controller: AttendanceAutoClockController
         private var task: Task<Void, Never>?
 
+        let erase = EraseGeneration()
+
         init(preference: ClockNotificationPreference, at date: Date, sites: [String] = ["office"]) throws {
             settings = FakeClockNotificationSettingsStore(preference: preference)
             for id in sites {
@@ -29,7 +31,8 @@ struct AttendanceAutoClockControllerTests {
                 attendanceRepository: attendance,
                 notifier: notifier,
                 settings: settings,
-                now: { date }
+                now: { date },
+                eraseGeneration: erase
             )
         }
 
@@ -152,6 +155,21 @@ struct AttendanceAutoClockControllerTests {
         #expect(h.attendance.recordedClockIns.isEmpty)
     }
 
+    @Test func aNotificationQueuedBeforeAnEraseIsDroppedAndOneAfterIsPosted() async throws {
+        let h = try Harness(preference: .notifyUndo, at: when)
+        await h.start()
+
+        h.events.send(.arrived(targetId: "office")) // Queued, not yet posted.
+        h.erase.advance() // "Delete all data" runs before the post gets its turn.
+        await h.controller.waitForNotifications()
+        #expect(h.notifier.posted.isEmpty)
+
+        h.events.send(.departed(targetId: "office")) // After the erase: new data, posted normally.
+        await h.controller.waitForNotifications()
+        #expect(h.notifier.posted.map(\.payload.type) == [.clockOut])
+        await h.stop()
+    }
+
     @Test func prepareSubscribesBeforeRunSoNoEventIsMissed() throws {
         let h = try Harness(preference: .silent, at: when)
 
@@ -197,7 +215,8 @@ struct AttendanceAutoClockControllerTests {
             attendanceRepository: attendance,
             notifier: FakeClockNotifier(),
             settings: FakeClockNotificationSettingsStore(preference: .silent),
-            now: { when }
+            now: { when },
+            eraseGeneration: EraseGeneration()
         )
         let startup = AppStartup(foregroundGate: gate, launchTasks: [controller], foregroundTasks: [])
 
