@@ -28,13 +28,10 @@ nonisolated enum IntroPolicy {
         /// A scene exists and is in the foreground. A background relaunch for a region event has none, and
         /// then no view is ever built, so this is a second guard rather than the only one.
         var sceneIsActive = true
-        /// A location permission rationale will present at launch. The intro would play under it, and the
-        /// user has to act on it, so the intro stands down.
-        var permissionPromptDue = false
     }
 
     static func plan(_ context: Context) -> Plan {
-        guard context.sceneIsActive, !context.voiceOverRunning, !context.permissionPromptDue else { return .skip }
+        guard context.sceneIsActive, !context.voiceOverRunning else { return .skip }
         if context.isTesting, !context.testingIntroRequested { return .skip }
         return context.reduceMotion ? .crossFade : .full
     }

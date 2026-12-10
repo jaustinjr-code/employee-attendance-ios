@@ -17,13 +17,12 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/` unless they start
 | `Assets.xcassets/BrandSky.colorset`, `BrandApricot.colorset`, `BrandDeep.colorset` | the brand palette |
 | `Assets.xcassets/AccentColor.colorset` | the accent, with dark and Increase Contrast variants |
 | `Assets.xcassets/AppIcon.appiconset` | `AppIcon-light.png`, `AppIcon-dark.png`, `AppIcon-tinted.png`, 1024 by 1024 |
-| `Assets.xcassets/LaunchMark.imageset` | the launch screen mark, vector (`LaunchMark.svg`, `LaunchMark-dark.svg`) |
 | `Assets.xcassets/IntroHead.imageset`, `IntroShoulders.imageset`, `IntroBadge.imageset`, `IntroHand.imageset` | the mark cut into the four pieces the intro moves |
 | `Info.plist` | `UILaunchScreen` |
 | `UI/Theme/Theme.swift` | the color and type tokens, and the contrast table in a comment beside them |
 | `UI/Intro/IntroPolicy.swift` | when the intro plays, and every frame of it. Pure |
 | `UI/Intro/IntroOverlayView.swift` | draws a frame, skips on tap, removes itself when done |
-| `App/IntroContext.swift` | `IntroPolicy.Context.current(permissionPromptDue:)`, which reads launch arguments, Reduce Motion, and VoiceOver |
+| `App/IntroContext.swift` | `IntroPolicy.Context.current()`, which reads launch arguments, Reduce Motion, and VoiceOver |
 | `App/RootView.swift` | decides the plan once in `init` and overlays the intro |
 | `design/brand/` | the pack (`source/`), the iOS icon sources (`ios/`), and the provenance README |
 
@@ -80,12 +79,12 @@ The launch screen is static and declared in `Info.plist`, not a storyboard:
 | Key under `UILaunchScreen` | Value |
 | --- | --- |
 | `UIColorName` | `BrandSky` |
-| `UIImageName` | `LaunchMark` |
-| `UIImageRespectsSafeAreaInsets` | true |
 
-`LaunchMark` is a vector image set with `preserves-vector-representation` and a dark variant with
-the person in sky. It is storyboard step 1 of the brand motion. How it renders on a device, at each
-screen size, and in dark mode is unverified by automation.
+It is a flat sky background with no image, which is storyboard step 1 of the brand motion ("nothing
+else is drawn yet"). The intro builds the mark from nothing over it. An earlier version drew the finished
+mark on the launch screen at its raw 840 pt size: it was cropped, and the intro then animated over a
+ghost of itself. Do not add a launch image back unless the intro starts from the same pixels.
+Verified in the simulator by recording a launch; dark mode is unverified by automation.
 
 ---
 
@@ -99,10 +98,13 @@ finishes or on a tap.
 | --- | --- |
 | no active scene | `skip` |
 | VoiceOver running | `skip` |
-| a permission prompt is due at launch (`LocationPermissionViewModel.uiState.dialog != nil`) | `skip` |
 | `-uiTesting` or a hosted unit test, without `-uiTestingIntro` | `skip` |
 | Reduce Motion | `crossFade` |
 | otherwise | `full` |
+
+A permission rationale due at launch does not skip the intro. `RootView` passes `isHeld: introPlan != nil` to
+`locationPermissionHost`, so the dialog stays back until the intro is gone and then shows. (An earlier rule
+skipped the intro on every first launch, so a new user never saw it.)
 
 The rules are checked in that order. `full` follows storyboard steps 2 to 6
 (`design/brand/source/splash_motion_storyboard.png`):
@@ -138,7 +140,7 @@ Replace it when the designer supplies the wordmark.
 ## Iconography
 
 In-app icons are SF Symbols available on iOS 17, through `Image(systemName:)` or
-`Label(_:systemImage:)`. Brand imagery (the icon, the launch mark, the intro pieces) comes only from
+`Label(_:systemImage:)`. Brand imagery (the icon, the intro pieces) comes only from
 `design/brand/`. The rule and its reason are in
 [coding-guidelines.md](../coding-guidelines.md#views-and-previews).
 
@@ -166,5 +168,4 @@ rendered screen. No screenshot tool is chosen
 | --- | --- | --- |
 | Wordmark ("EMPLOYEE / Attendance") as vector art or a font file | designer | localized `Text` in the rounded system font |
 | Final icon art, and sign-off on the dark and tinted icons | designer | `AppIcon-dark.png` and `AppIcon-tinted.png` derived from the pack |
-| A launch-screen mark drawn for iOS, if the designer wants one different from the app mark | designer | `LaunchMark`, cut from the pack's foreground SVG |
 | App Store screenshots and marketing artwork | developer and designer | none ([app-store-readiness.md](../playbooks/app-store-readiness.md#todo)) |

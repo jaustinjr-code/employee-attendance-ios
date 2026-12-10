@@ -15,10 +15,7 @@ struct RootView: View {
     init(container: AppContainer) {
         let viewModels = ViewModels(container: container)
         _viewModels = State(initialValue: viewModels)
-        // The rationale presents at launch when the permission view model has a dialog to show. Ask it,
-        // so this view reads view models only and the rule stays in one place.
-        let promptDue = viewModels.locationPermission.uiState.dialog != nil
-        let context = IntroPolicy.Context.current(permissionPromptDue: promptDue)
+        let context = IntroPolicy.Context.current()
         let plan = IntroPolicy.plan(context)
         _introPlan = State(initialValue: plan == .skip ? nil : plan)
         introExposedForTesting = context.testingIntroRequested
@@ -91,7 +88,8 @@ struct RootView: View {
                     }
                 }
         }
-        .locationPermissionHost(viewModel: viewModels.locationPermission)
+        // The intro plays first on every cold launch, so the rationale waits until it is gone.
+        .locationPermissionHost(viewModel: viewModels.locationPermission, isHeld: introPlan != nil)
         // The foreground collector runs only while the scene is active, wherever the user is in the stack.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

@@ -34,4 +34,14 @@ final class IntroUITests: XCTestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: overlay)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed)
     }
+
+    /// A first launch has a permission rationale due. The intro still plays, and the rationale waits for it.
+    func testTheRationaleWaitsForTheIntroOnAFirstLaunch() {
+        let app = UITestSupport.launch(access: "none", intro: true)
+        let overlay = UITestSupport.element(app, overlayID)
+        XCTAssertTrue(overlay.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["location.permission.dismiss"].exists)
+        overlay.tap()
+        XCTAssertTrue(app.buttons["location.permission.dismiss"].waitForExistence(timeout: 8))
+    }
 }
