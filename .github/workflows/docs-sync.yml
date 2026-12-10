@@ -1,0 +1,174 @@
+name: Docs Sync
+
+# Opens a pull request that updates docs/ when a change lands on a long-lived branch and could
+# plausibly affect a documented feature, requirement status, or the architecture.
+#
+# Design notes:
+#  - Runs when a pull request is merged into a long-lived branch, not while it is open, so the docs
+#    PR describes code that actually shipped and never fights review churn on the feature PR.
+#    It triggers on `pull_request: closed` (filtered to merged) rather than `push`, because
+#    anthropics/claude-code-action@v1 rejects push events ("Unsupported event type: push").
+#  - The `paths` filter is a cheap pre-gate. Claude makes the real "is this significant?" decision
+#    against the criteria below and exits without a PR when the change is cosmetic.
+#  - `paths` only matches app source and project configuration, so a docs-only PR never triggers
+#    this workflow. The job also skips PRs from `docs/auto/` branches, so it cannot loop.
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+      - v2
+    paths:
+      - 'EmployeeAttendance/EmployeeAttendance/**'
+      - 'EmployeeAttendance/EmployeeAttendance.xcodeproj/project.pbxproj'
+      - 'scripts/**'
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: 'Compare against this ref (defaults to the previous commit of the dispatched branch)'
+        required: false
+        default: ''
+
+concurrency:
+  group: docs-sync-${{ github.event.pull_request.base.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  sync-docs:
+    # Merged PRs only, and never the workflow's own documentation PRs.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+       !startsWith(github.event.pull_request.head.ref, 'docs/auto/'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          # The merge commit for a merged PR, the dispatched branch otherwise.
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.ref }}
+
+      - name: Resolve comparison range
+        id: range
+        env:
+          INPUT_BASE: ${{ github.event.inputs.base_ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TARGET: ${{ github.event.pull_request.base.ref || github.ref_name }}
+        run: |
+          if [ -n "$INPUT_BASE" ]; then
+            BASE="$INPUT_BASE"
+          elif [ -n "$PR_BASE_SHA" ] && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+            BASE="$PR_BASE_SHA"
+          else
+            BASE="HEAD~1"
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+          git diff --stat "$BASE"...HEAD || true
+
+      - name: Update documentation
+        uses: anthropics/claude-code-action@v1
+        with:
+          show_full_output: true
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            BRANCH: ${{ steps.range.outputs.target }}
+            DIFF RANGE: ${{ steps.range.outputs.base }}...HEAD
+
+            You maintain the developer documentation in `docs/` for this native iOS app
+            (Swift 6, SwiftUI, Core Location). Code has landed on `${{ steps.range.outputs.target }}`.
+            Decide whether it changed anything the documentation asserts, and if so, open a
+            pull request that brings the docs back in sync.
+
+            ## Step 1: Read the change
+
+            Run `git diff ${{ steps.range.outputs.base }}...HEAD -- EmployeeAttendance/ scripts/`
+            and read the changed files in full. Use `git log --oneline
+            ${{ steps.range.outputs.base }}...HEAD` for intent.
+
+            ## Step 2: Decide if it is significant
+
+            Significant when the change does any of these:
+              - Adds, removes, or renames a type, protocol, view model, repository, seam,
+                view, route, or `AppContainer` property.
+              - Changes a dependency relationship (a new initializer parameter, a new
+                subscriber, a consumer reading a different repository).
+              - Changes the behavior of a hub in `docs/playbooks/change-impact-map.md`
+                (ProximityRepository, LocationStateRepository, LocationPermission,
+                WorkLocationRepository).
+              - Delivers or partly delivers a row in `docs/architecture/android-parity.md`, so
+                its status or the package map status in `docs/architecture/overview.md` is stale.
+              - Changes a section 8 invariant or a tuning constant (power policy, hysteresis,
+                radius presets, notification behavior, single-active-target assumption).
+              - Adds or changes an Info.plist key, entitlement, background mode, privacy manifest
+                entry, deployment target, Swift setting, or the validation script.
+
+            Not significant: formatting, comments, log wording, string copy no doc quotes,
+            test-only edits, or a refactor with no effect on names, relationships, or behavior.
+            If it is not significant, create no branch, post nothing, and say why in your output.
+
+            ## Step 3: Update the docs
+
+            Read `docs/README.md` for the map. Update every page the change invalidates, not only
+            the obvious one. Keep diagrams as Mermaid fenced blocks. Mark components `Built` only
+            when the code exists. Never invent behavior: verify every claim against the source,
+            and list anything uncertain in the PR body. Follow the writing rules in
+            `docs/playbooks/documentation-workflow.md` (no em dashes). Modify nothing outside
+            `docs/` and the root `README.md`.
+
+            ## Step 4: Open the pull request
+
+            Configure git with `git config user.name "github-actions[bot]"` and
+            `git config user.email "41898282+github-actions[bot]@users.noreply.github.com"`.
+            Create branch `docs/auto/sync-${{ github.run_id }}`, commit only documentation files
+            with the message below, push, and open a PR against `${{ steps.range.outputs.target }}` titled
+            `docs: sync architecture documentation`. The body lists the triggering commits, each
+            page changed and why, anything a human should confirm, and that the Docs Sync
+            workflow generated it. Add the `documentation` label if it exists.
+
+            ```
+            docs: sync architecture documentation
+
+            Regenerated affected documentation for changes in
+            ${{ steps.range.outputs.base }}...HEAD.
+
+            Co-Authored-By: Claude <noreply@anthropic.com>
+            ```
+
+          settings: |
+            {
+              "permissions": {
+                "allow": [
+                  "Read",
+                  "Edit",
+                  "Write",
+                  "Glob",
+                  "Grep",
+                  "Bash(git diff:*)",
+                  "Bash(git log:*)",
+                  "Bash(git show:*)",
+                  "Bash(git status:*)",
+                  "Bash(git add:*)",
+                  "Bash(git commit:*)",
+                  "Bash(git checkout:*)",
+                  "Bash(git switch:*)",
+                  "Bash(git push:*)",
+                  "Bash(git config:*)",
+                  "Bash(gh pr create:*)",
+                  "Bash(gh pr list:*)",
+                  "Bash(gh pr view:*)",
+                  "Bash(gh pr edit:*)",
+                  "Bash(gh label list:*)"
+                ]
+              }
+            }
+
+          claude_args: |
+            --model sonnet
