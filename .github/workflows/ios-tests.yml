@@ -23,7 +23,7 @@ jobs:
   validate:
     name: Build (warnings as errors), unit and UI tests
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
 
@@ -35,12 +35,15 @@ jobs:
           xcodebuild -version
 
       - name: Build for testing
+        timeout-minutes: 15
         run: scripts/validate.sh build
 
       - name: Unit tests
+        timeout-minutes: 10
         run: scripts/validate.sh unit
 
       - name: UI tests
+        timeout-minutes: 20
         run: scripts/validate.sh ui
 
       - name: Upload result bundles

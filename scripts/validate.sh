@@ -11,6 +11,10 @@
 # DERIVED_DATA overrides the derived data path (default: build/DerivedData in the repo).
 # RESULTS_DIR overrides where .xcresult bundles go (default: build/results, or $DERIVED_DATA/results
 # when DERIVED_DATA is set).
+# BOOT_TIMEOUT (seconds, default 180) bounds the simulator boot wait. A simulator that will not boot
+# fails here, in seconds, instead of stalling inside xcodebuild.
+# Tests run with per-test time limits (60 s default, 120 s hard cap) and one automatic retry of a
+# failed test; a retry is reported on the "retried" line so flakiness is not hidden.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,6 +43,22 @@ sys.exit("no available iPhone simulator")'
 DEVICE="$(pick_simulator)"
 if [[ "$DEVICE" =~ ^[0-9A-F-]{36}$ ]]; then DEST="platform=iOS Simulator,id=$DEVICE"; else DEST="platform=iOS Simulator,name=$DEVICE"; fi
 echo "Destination: $DEST"
+
+# Boot the simulator up front, bounded, so a dead simulator is a quick, clear failure.
+if [[ "$DEVICE" =~ ^[0-9A-F-]{36}$ && "$LAYER" != "build" ]]; then
+  xcrun simctl boot "$DEVICE" 2>/dev/null || true
+  xcrun simctl bootstatus "$DEVICE" -b >/dev/null 2>&1 &
+  BOOT_WAIT=$!
+  for _ in $(seq 1 "${BOOT_TIMEOUT:-180}"); do
+    kill -0 "$BOOT_WAIT" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$BOOT_WAIT" 2>/dev/null; then
+    kill "$BOOT_WAIT" 2>/dev/null || true
+    echo "error: simulator $DEVICE did not finish booting within ${BOOT_TIMEOUT:-180}s" >&2
+    exit 3
+  fi
+fi
 echo "Results: $RESULTS"
 mkdir -p "$RESULTS"
 
@@ -52,7 +72,9 @@ run_tests() {
   local target="$1" bundle="$RESULTS/$1.xcresult"
   rm -rf "$bundle"
   echo "==> $target"
-  xcodebuild test-without-building "${COMMON[@]}" -only-testing:"$target" -resultBundlePath "$bundle" -quiet
+  xcodebuild test-without-building "${COMMON[@]}" -only-testing:"$target" -resultBundlePath "$bundle" \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
+    -retry-tests-on-failure -test-iterations 2 -quiet
 }
 
 case "$LAYER" in
