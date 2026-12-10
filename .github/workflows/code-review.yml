@@ -2,15 +2,15 @@ name: Code Review
 
 on:
   pull_request:
-    types: [opened]
+    types: [opened, reopened, ready_for_review]
   issue_comment:
-    types: [created]      
+    types: [created]
 
 jobs:
   claude:
     if: |
-      (github.event_name == 'pull_request') ||
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude'))
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '@claude'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -32,31 +32,73 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.pull_request.number }}
+            PR NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
 
-            Please review this pull request and provide feedback on:
-            - Code quality and best practices
-            - Potential bugs or issues
-            - Performance considerations
-            - Security concerns
-            - Test coverage
+            You are reviewing a pull request to a native iOS app written in Swift 6 with
+            SwiftUI, Observation, Combine, Core Location, UserNotifications, and MapKit. It
+            targets iOS 17.0 and has no third-party dependencies. It is the iOS port of an
+            Android app and must match that app's behavior.
 
-            Be constructive and helpful in your feedback. Always post a
-            summary comment on the PR, even if you have no issues to report
-            (e.g. "No issues found, this looks good!").
+            ## Read before reviewing
 
-            Add any code snippets or documentation references that would help
-            address the review comments.
+            - docs/coding-guidelines.md: the rules you cite. Quote the line you apply.
+            - docs/architecture/overview.md: layers, threading, and section 8 invariants.
+            - docs/architecture/android-parity.md: the requirement the PR claims to deliver.
+            - docs/architecture/decisions/: accepted ADRs. A contradiction cites the ADR number.
+            - docs/playbooks/change-impact-map.md: what else must move with a touched file.
 
-          # Use the `settings` input (JSON) instead of --allowed-tools in
-          # claude_args. claude_args is parsed by splitting on whitespace,
-          # which breaks tool patterns like "Bash(gh issue view:*)" that
-          # contain spaces (see anthropics/claude-code-action#844). The
-          # settings JSON is not affected by that bug.
+            ## Scope by change type
+
+            Read the diff first and apply only the angles that can produce a real finding.
+            State which angles you applied and which you skipped, with a reason.
+
+            ## iOS-specific checks
+
+            - Concurrency: an `await` between reading and writing repository state; a
+              `nonisolated` or `@unchecked Sendable` escape without a reason; a long-lived
+              `Task` with no owner; a strong `self` capture in a long-lived closure.
+            - Location: authorization requests or `CLBackgroundActivitySession` started outside
+              `ForegroundGate`; a second `CLLocationManager` or live-update stream; more than one
+              monitored region without changing `ProximityRepository`; region monitoring not
+              reopened at launch.
+            - Layering: a view reaching a repository or `AppContainer`; a view model touching
+              `UIApplication` or `CLLocationManager`; the three-place DI edit left incomplete.
+            - Privacy and security: coordinates, addresses, or worksite names logged without
+              `privacy: .private`; sensitive data in `UserDefaults` instead of `SecureStore`;
+              missing purpose strings or `PrivacyInfo.xcprivacy` entries for required-reason APIs.
+            - Accessibility (WCAG 2.2 AA plus Apple HIG): missing VoiceOver labels, fixed font
+              sizes instead of Dynamic Type, tap targets under 44 by 44 pt, state conveyed by
+              color alone, contrast in light and dark appearance.
+            - UI conventions: hardcoded user-visible strings outside `Localizable.xcstrings`,
+              literal colors outside `UI/Theme/`, a content view without light and dark
+              `#Preview`s, interactive elements without an `AccessibilityID`.
+            - Tests: the layer the change needs (Swift Testing for logic and view models,
+              XCUITest for screens); a bug fix without a regression test.
+            - Docs: a delivered parity row not flipped to Built, or an architecture change with
+              no matching doc edit in the same PR.
+            - Dependencies: any Swift package, binary, or build plugin added without a note of
+              developer approval (ADR 0004).
+
+            ## Severity and output
+
+            Report Critical, Major, Medium, and Minor findings grouped by level, then category
+            (SECURITY, COMPLIANCE, CORRECTNESS, ARCHITECTURE, DUPLICATION, PERFORMANCE,
+            TESTING). Critical and Major are merge blockers. Every finding names `file:line`,
+            the consequence, and the fix. Never invent a CVE identifier or a URL.
+
+            Post one batched review with inline comments, plus a summary comment. Always post a
+            summary, even when there are no findings.
+
+          # Use the `settings` input (JSON) instead of --allowed-tools in claude_args.
+          # claude_args is split on whitespace, which breaks tool patterns that contain
+          # spaces (see anthropics/claude-code-action#844).
           settings: |
             {
               "permissions": {
                 "allow": [
+                  "Read",
+                  "Glob",
+                  "Grep",
                   "Bash(gh issue view:*)",
                   "Bash(gh search:*)",
                   "Bash(gh issue list:*)",
@@ -64,8 +106,8 @@ jobs:
                   "Bash(gh pr diff:*)",
                   "Bash(gh pr view:*)",
                   "Bash(gh pr list:*)",
+                  "Bash(gh pr checks:*)",
                   "mcp__github_inline_comment__create_inline_comment",
-                  "mcp__github_comment__update_claude_comment",
                   "mcp__github_comment__update_claude_comment",
                   "mcp__github__create_pending_pull_request_review",
                   "mcp__github__add_pull_request_review_comment_to_pending_review",
@@ -75,12 +117,7 @@ jobs:
               }
             }
 
-          # Supply remaining CLI flags that don't contain spaces - these are
-          # safe to pass via claude_args.
           claude_args: |
             --model sonnet
 
-          # Use sticky comments to make Claude reuse the same comment on subsequent pushes to the same PR
-          # use_sticky_comment: true
-          # classify_inline_comments: false
           track_progress: true
