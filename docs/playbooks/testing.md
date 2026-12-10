@@ -41,6 +41,14 @@ open build/results/EmployeeAttendanceUITests.xcresult
 ```
 
 If a layer could not run (no simulator runtime installed, for example), say which layer and why.
+## Time limits and retries
+
+`scripts/validate.sh` boots the simulator first and fails within `BOOT_TIMEOUT` seconds (default 180)
+if it will not boot. Tests run with a 60 s default and 120 s hard per-test limit, and a failed test is
+retried once (`-retry-tests-on-failure -test-iterations 2`); a test that only passes on retry is
+flaky and should be fixed. In CI each step has its own timeout (build 15, unit 10, UI 20 minutes) inside a
+35 minute job limit.
+
 A green unit run alone does not validate a change that touches UI or Core Location.
 
 Run the gate alone, or give every concurrent run its own simulator and its own derived data. When

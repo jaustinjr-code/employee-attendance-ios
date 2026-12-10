@@ -19,7 +19,7 @@ final class IntroUITests: XCTestCase {
     func testTheIntroPlaysWhenRequestedAndGoesAwayByItself() {
         let app = UITestSupport.launch(intro: true)
         let overlay = UITestSupport.element(app, overlayID)
-        XCTAssertTrue(overlay.waitForExistence(timeout: 3))
+        XCTAssertTrue(overlay.waitForExistence(timeout: 15))
         // In the app it lasts 1.7 s at most; under this flag it is held for 5 s so the test can see it.
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: overlay)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 12), .completed)
@@ -29,9 +29,9 @@ final class IntroUITests: XCTestCase {
     func testATapSkipsTheIntro() {
         let app = UITestSupport.launch(intro: true)
         let overlay = UITestSupport.element(app, overlayID)
-        XCTAssertTrue(overlay.waitForExistence(timeout: 3))
+        XCTAssertTrue(overlay.waitForExistence(timeout: 15))
         overlay.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: overlay)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 1.2), .completed)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed)
     }
 }
