@@ -22,7 +22,7 @@ Paths are relative to `EmployeeAttendance/EmployeeAttendance/` unless they start
 | `UI/Theme/Theme.swift` | the color and type tokens, and the contrast table in a comment beside them |
 | `UI/Intro/IntroPolicy.swift` | when the intro plays, and every frame of it. Pure |
 | `UI/Intro/IntroOverlayView.swift` | draws a frame, skips on tap, removes itself when done |
-| `App/IntroContext.swift` | `IntroPolicy.Context.current(permissionPromptDue:)`, which reads launch arguments, Reduce Motion, and VoiceOver |
+| `App/IntroContext.swift` | `IntroPolicy.Context.current()`, which reads launch arguments, Reduce Motion, and VoiceOver |
 | `App/RootView.swift` | decides the plan once in `init` and overlays the intro |
 | `design/brand/` | the pack (`source/`), the iOS icon sources (`ios/`), and the provenance README |
 
@@ -98,10 +98,13 @@ finishes or on a tap.
 | --- | --- |
 | no active scene | `skip` |
 | VoiceOver running | `skip` |
-| a permission prompt is due at launch (`LocationPermissionViewModel.uiState.dialog != nil`) | `skip` |
 | `-uiTesting` or a hosted unit test, without `-uiTestingIntro` | `skip` |
 | Reduce Motion | `crossFade` |
 | otherwise | `full` |
+
+A permission rationale due at launch does not skip the intro. `RootView` passes `isHeld: introPlan != nil` to
+`locationPermissionHost`, so the dialog stays back until the intro is gone and then shows. (An earlier rule
+skipped the intro on every first launch, so a new user never saw it.)
 
 The rules are checked in that order. `full` follows storyboard steps 2 to 6
 (`design/brand/source/splash_motion_storyboard.png`):

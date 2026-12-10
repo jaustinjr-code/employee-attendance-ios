@@ -9,12 +9,14 @@ import UIKit
 /// model's UI state, never a repository.
 struct LocationPermissionHost: ViewModifier {
     let viewModel: LocationPermissionViewModel
+    /// Hold the dialog back (the launch intro is playing). It shows as soon as this turns false.
+    let isHeld: Bool
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content
             .locationPermissionDialogs(
-                content: viewModel.uiState.dialog,
+                content: isHeld ? nil : viewModel.uiState.dialog,
                 onConfirm: { prompt in
                     if viewModel.onPromptConfirmed(prompt) == .openSettings { openSettings() }
                 },
@@ -34,7 +36,7 @@ struct LocationPermissionHost: ViewModifier {
 }
 
 extension View {
-    func locationPermissionHost(viewModel: LocationPermissionViewModel) -> some View {
-        modifier(LocationPermissionHost(viewModel: viewModel))
+    func locationPermissionHost(viewModel: LocationPermissionViewModel, isHeld: Bool = false) -> some View {
+        modifier(LocationPermissionHost(viewModel: viewModel, isHeld: isHeld))
     }
 }

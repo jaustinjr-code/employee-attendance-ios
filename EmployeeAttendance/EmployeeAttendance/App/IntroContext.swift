@@ -6,7 +6,6 @@ extension IntroPolicy.Context {
     /// tests count as testing, so they never play the intro either.
     @MainActor
     static func current(
-        permissionPromptDue: Bool,
         arguments: [String] = ProcessInfo.processInfo.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> IntroPolicy.Context {
@@ -15,8 +14,7 @@ extension IntroPolicy.Context {
             testingIntroRequested: arguments.contains("-uiTestingIntro"),
             reduceMotion: UIAccessibility.isReduceMotionEnabled,
             voiceOverRunning: UIAccessibility.isVoiceOverRunning,
-            sceneIsActive: true, // A scene exists, or this view would not have been built.
-            permissionPromptDue: permissionPromptDue
+            sceneIsActive: true // A scene exists, or this view would not have been built.
         )
     }
 }

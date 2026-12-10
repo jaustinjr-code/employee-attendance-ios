@@ -4,11 +4,11 @@ import Testing
 struct IntroPolicyTests {
     private func plan(
         testing: Bool = false, introRequested: Bool = false, reduceMotion: Bool = false,
-        voiceOver: Bool = false, sceneActive: Bool = true, promptDue: Bool = false
+        voiceOver: Bool = false, sceneActive: Bool = true
     ) -> IntroPolicy.Plan {
         IntroPolicy.plan(.init(
             isTesting: testing, testingIntroRequested: introRequested, reduceMotion: reduceMotion,
-            voiceOverRunning: voiceOver, sceneIsActive: sceneActive, permissionPromptDue: promptDue
+            voiceOverRunning: voiceOver, sceneIsActive: sceneActive
         ))
     }
 
@@ -31,11 +31,6 @@ struct IntroPolicyTests {
     @Test func voiceOverAndAnInactiveSceneSkipIt() {
         #expect(plan(voiceOver: true) == .skip)
         #expect(plan(sceneActive: false) == .skip)
-    }
-
-    @Test func aPermissionPromptDueAtLaunchSkipsIt() {
-        #expect(plan(promptDue: true) == .skip)
-        #expect(plan(testing: true, introRequested: true, promptDue: true) == .skip)
     }
 
     @Test func aTestRunThatDidNotAskNeverPlaysEvenWithReduceMotion() {
