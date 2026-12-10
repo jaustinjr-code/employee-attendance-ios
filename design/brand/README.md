@@ -40,7 +40,7 @@ both appearances, is documented beside the tokens in `UI/Theme/Theme.swift`.
 | Dark | `ios/AppIcon-dark.svg` | transparent background, which iOS draws its dark backdrop behind. The deep-blue person has poor contrast on that backdrop, so the person is sky blue `#A9D2F2`; the hands stay deep blue on the apricot face |
 | Tinted | `ios/AppIcon-tinted.svg` | grayscale (white person and ring, mid-gray face, near-black hands) on transparent, which iOS tints |
 
-The in-app vector pieces (`IntroHead`, `IntroShoulders`, `IntroBadge`, `IntroHand`, `LaunchMark`) are the
+The in-app vector pieces (`IntroHead`, `IntroShoulders`, `IntroBadge`, `IntroHand`) are the
 foreground SVG's shapes cut apart so the intro can move them, all in one `110 130 840 780` view box so they
 line up. Dark variants make the person sky blue, for the same reason as the dark icon.
 

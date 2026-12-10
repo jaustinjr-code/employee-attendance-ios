@@ -71,7 +71,7 @@ These are the rules a change is reviewed against. Each rule states its reason. R
 - In-app icons are SF Symbols available on iOS 17 (`Image(systemName:)`, `Label(_:systemImage:)`).
   Do: `Image(systemName: "chevron.right")` in `SettingsContentView`. Don't: an icon drawn in code or
   added to the asset catalog. Reason: symbols scale with Dynamic Type, adapt to Bold Text and
-  Increase Contrast, and need no artwork. Brand imagery (the app icon, `LaunchMark`, the intro
+  Increase Contrast, and need no artwork. Brand imagery (the app icon, the intro
   pieces) comes only from the pack in `design/brand/`, never redrawn.
 - Use Dynamic Type text styles (`.body`, `.headline`), never fixed point sizes.
 
